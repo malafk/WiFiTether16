@@ -1,0 +1,6 @@
+#!/bin/sh
+
+killall misd >/dev/null 2>&1 || true
+killall Preferences >/dev/null 2>&1 || true
+
+exit 0

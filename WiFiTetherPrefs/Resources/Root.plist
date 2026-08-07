@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>items</key>
+    <array>
+        <dict>
+            <key>cell</key>
+            <string>PSGroupCell</string>
+            <key>label</key>
+            <string>WI-FI USB TETHERING</string>
+            <key>footerText</key>
+            <string>Join Wi-Fi first, enable the switch, then connect the computer over USB and turn on Personal Hotspot. No Apply step is required.</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSSwitchCell</string>
+            <key>defaults</key>
+            <string>com.mal.wifitether16</string>
+            <key>default</key>
+            <false/>
+            <key>key</key>
+            <string>Enabled</string>
+            <key>get</key>
+            <string>enabledValue:</string>
+            <key>set</key>
+            <string>setEnabledValue:specifier:</string>
+            <key>label</key>
+            <string>Route Hotspot Through Wi-Fi</string>
+            <key>PostNotification</key>
+            <string>com.mal.wifitether16/Reload</string>
+        </dict>
+
+        <dict>
+            <key>cell</key>
+            <string>PSGroupCell</string>
+            <key>label</key>
+            <string>CONNECTION</string>
+            <key>footerText</key>
+            <string>Active is shown only after the live NAT rule has been read back and verified on the Wi-Fi interface.</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSTitleValueCell</string>
+            <key>id</key>
+            <string>state</string>
+            <key>label</key>
+            <string>Status</string>
+            <key>get</key>
+            <string>stateValue:</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSTitleValueCell</string>
+            <key>id</key>
+            <string>route</string>
+            <key>label</key>
+            <string>NAT Route</string>
+            <key>get</key>
+            <string>routeValue:</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSTitleValueCell</string>
+            <key>id</key>
+            <string>wifi</string>
+            <key>label</key>
+            <string>Wi-Fi Uplink</string>
+            <key>get</key>
+            <string>wifiValue:</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSTitleValueCell</string>
+            <key>id</key>
+            <string>usb</string>
+            <key>label</key>
+            <string>USB Interface</string>
+            <key>get</key>
+            <string>usbValue:</string>
+        </dict>
+
+        <dict>
+            <key>cell</key>
+            <string>PSGroupCell</string>
+            <key>label</key>
+            <string>DIAGNOSTICS</string>
+            <key>footerText</key>
+            <string>If the iPhone leaves Wi-Fi, disconnect USB to avoid Apple's normal cellular fallback. Reconnect after Wi-Fi is available again.</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSTitleValueCell</string>
+            <key>id</key>
+            <string>intercept</string>
+            <key>label</key>
+            <string>Last Route Change</string>
+            <key>get</key>
+            <string>interceptValue:</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSTitleValueCell</string>
+            <key>id</key>
+            <string>message</string>
+            <key>label</key>
+            <string>Monitor Detail</string>
+            <key>get</key>
+            <string>messageValue:</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSButtonCell</string>
+            <key>label</key>
+            <string>Refresh Live Status</string>
+            <key>action</key>
+            <string>refreshNow</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSButtonCell</string>
+            <key>label</key>
+            <string>Copy Diagnostics</string>
+            <key>action</key>
+            <string>copyDiagnostics</string>
+        </dict>
+
+        <dict>
+            <key>cell</key>
+            <string>PSGroupCell</string>
+            <key>label</key>
+            <string>ABOUT</string>
+            <key>footerText</key>
+            <string>A modern Wi-Fi-to-USB tethering alternative for devices where TetherMe is unavailable. Designed for rootless Dopamine on iOS 16.</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSTitleValueCell</string>
+            <key>label</key>
+            <string>Version</string>
+            <key>get</key>
+            <string>versionValue:</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSTitleValueCell</string>
+            <key>label</key>
+            <string>Developer</string>
+            <key>get</key>
+            <string>developerValue:</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSTitleValueCell</string>
+            <key>label</key>
+            <string>Compatibility</string>
+            <key>get</key>
+            <string>compatibilityValue:</string>
+        </dict>
+        <dict>
+            <key>cell</key>
+            <string>PSTitleValueCell</string>
+            <key>label</key>
+            <string>Routing Engine</string>
+            <key>get</key>
+            <string>engineValue:</string>
+        </dict>
+    </array>
+    <key>title</key>
+    <string>WiFi Tether 16</string>
+</dict>
+</plist>

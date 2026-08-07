@@ -1,0 +1,11 @@
+#!/bin/sh
+
+if [ "$1" = "configure" ]; then
+    launchctl bootout system/com.matt.wifitether16.daemon >/dev/null 2>&1 || true
+    launchctl bootout system/com.mal.wifitether16.daemon >/dev/null 2>&1 || true
+    launchctl bootstrap system /var/jb/Library/LaunchDaemons/com.mal.wifitether16.daemon.plist >/dev/null 2>&1 || true
+    killall misd >/dev/null 2>&1 || true
+    killall Preferences >/dev/null 2>&1 || true
+fi
+
+exit 0
