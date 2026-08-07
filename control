@@ -1,6 +1,6 @@
 Package: com.mal.wifitether16
 Name: WiFi Tether 16
-Version: 0.2.2
+Version: 0.2.3
 Architecture: iphoneos-arm64
 Description: Shares an iPhone Wi-Fi connection with a USB-tethered computer on Dopamine and iOS 16.
 Maintainer: Mal

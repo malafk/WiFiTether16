@@ -6,7 +6,7 @@
 #include <notify.h>
 
 static NSString *const WTStatusPath = @"/var/mobile/Library/Preferences/com.mal.wifitether16.status.plist";
-static NSString *const WTPackageVersion = @"0.2.2";
+static NSString *const WTPackageVersion = @"0.2.3";
 static const char *WTStatusNotification = "com.mal.wifitether16/StatusChanged";
 
 static CFStringRef WTPreferencesDomain(void) {
@@ -14,7 +14,7 @@ static CFStringRef WTPreferencesDomain(void) {
 }
 
 static CFStringRef WTLegacyPreferencesDomain(void) {
-    // Read the pre-0.2.2 domain once so existing users keep their enabled state.
+    // Read the legacy domain once so existing users keep their enabled state.
     return CFSTR("com.matt.wifitether16");
 }
 
