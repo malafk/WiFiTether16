@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.4 Beta 1
+
+- Experimental rootless iOS 15 and 17 compatibility build with an opt-in switch.
+- Checks PacketFilter symbols and the cellular hotspot rule layout before rewriting.
+- Copies firmware and daemon events for beta reports and preserves recent events across restarts.
+
 ## 0.2.3
 
 - Renamed the package, preferences, and daemon identifiers to `com.mal.wifitether16`.

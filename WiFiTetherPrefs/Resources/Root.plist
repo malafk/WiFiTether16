@@ -10,7 +10,7 @@
             <key>label</key>
             <string>WI-FI USB TETHERING</string>
             <key>footerText</key>
-            <string>Join Wi-Fi first, enable the switch, then connect the computer over USB and turn on Personal Hotspot. No Apply step is required.</string>
+            <string>Compatibility beta for rootless iOS 15–17. First verify normal USB Personal Hotspot with this switch off. Join Wi-Fi before enabling it, and copy diagnostics if the connection fails.</string>
         </dict>
         <dict>
             <key>cell</key>
@@ -20,7 +20,7 @@
             <key>default</key>
             <false/>
             <key>key</key>
-            <string>Enabled</string>
+            <string>CompatibilityBeta1Enabled</string>
             <key>get</key>
             <string>enabledValue:</string>
             <key>set</key>
@@ -131,7 +131,7 @@
             <key>label</key>
             <string>ABOUT</string>
             <key>footerText</key>
-            <string>A modern Wi-Fi-to-USB tethering alternative for devices where TetherMe is unavailable. Designed for rootless Dopamine on iOS 16.</string>
+            <string>Hardware validation is pending for the iOS 15 and 17 ports.</string>
         </dict>
         <dict>
             <key>cell</key>

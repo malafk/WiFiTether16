@@ -1,13 +1,15 @@
 # WiFi Tether 16
 
-WiFi Tether 16 shares an iPhone's existing Wi-Fi connection with a computer over
-USB Personal Hotspot. It is designed for rootless Dopamine users on iOS 16 who
-previously relied on TetherMe's Wi-Fi-to-USB routing feature and no longer have a
-compatible release.
+**Compatibility Beta 1** targets rootless iOS 15–17 for volunteer testing.
+The beta and its iOS 15 and 17 ports are unverified on hardware. See the
+[tester guide](BETA-TESTING.md) for setup and crash reporting.
 
-The tweak does not create a wireless repeater. The iPhone remains connected to
-the upstream Wi-Fi network, while the computer connects to the iPhone using its
-normal USB network adapter.
+WiFi Tether 16 shares your iPhone's Wi-Fi connection with a computer over USB
+Personal Hotspot. It started as a way to get a PC with no Wi-Fi online and to
+bring back the Wi-Fi-to-USB feature I used in TetherMe.
+
+The iPhone stays on your existing Wi-Fi network. The computer uses its normal
+iPhone USB network adapter.
 
 ## Showcase
 
@@ -31,24 +33,26 @@ verifies that Personal Hotspot's live NAT route is using the Wi-Fi interface.
 ## Compatibility
 
 - Rootless Dopamine jailbreak
-- iOS 16
+- iOS 15–17 for this beta
 - PreferenceLoader
 - USB tethering to macOS, Windows, or Linux
 
-The release is hardware-tested on iOS 16.3.1. Other iOS 16 versions may work,
-but should be treated as unverified until reported by users.
+The prior release was hardware-tested on iOS 16.3.1. A user also reported
+success on iOS 16.7.16 with Dopamine. That testing applies to those earlier
+builds. The beta checks for the required PacketFilter symbols and skips the
+rewrite when it finds an unfamiliar cellular rule layout.
 
 Personal Hotspot must already work over USB when using cellular data. This tweak
 changes the upstream route; it does not enable a carrier-disabled hotspot feature.
 
 ## Installation
 
-1. Download the `.deb` from the latest GitHub release.
+1. Get the compatibility beta `.deb` from the [prerelease](https://github.com/malafk/WiFiTether16/releases/tag/v0.2.4-beta1).
 2. Open it in Sileo or Zebra and install it.
 3. Reopen **Settings > WiFi Tether 16**.
 
-A respring is normally unnecessary. The package restarts only the small routing
-monitor and Apple's Mobile Internet Sharing daemon during installation.
+A respring is normally unnecessary. The beta starts with a separate,
+off-by-default switch. See [how to run and report a beta test](BETA-TESTING.md).
 
 ## Usage
 
@@ -126,6 +130,17 @@ The rootless package is written to `packages/`.
   an issue report.
 - If networking behaves unexpectedly, disable the tweak; the original rule set
   is restored immediately.
+
+## Contributing
+
+Have an iPhone on iOS 15 or 17? Try the [tester guide](BETA-TESTING.md) and
+share what happened in the [beta report form](https://github.com/malafk/WiFiTether16/issues/new?template=compatibility-beta.yml).
+Reports where everything worked are welcome too. If something breaks, the
+guide shows what to collect and where to find the crash report.
+
+Documentation improvements, observations about how Personal Hotspot behaves
+on other devices, and pull requests are welcome. Open an issue if you'd like
+to discuss a larger change.
 
 ## Credits
 

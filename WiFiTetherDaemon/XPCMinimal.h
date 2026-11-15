@@ -10,9 +10,11 @@ typedef const struct _xpc_type_s *xpc_type_t;
 
 extern const struct _xpc_type_s _xpc_type_array;
 extern const struct _xpc_type_s _xpc_type_dictionary;
+extern const struct _xpc_type_s _xpc_type_uint64;
 
 #define XPC_TYPE_ARRAY (&_xpc_type_array)
 #define XPC_TYPE_DICTIONARY (&_xpc_type_dictionary)
+#define XPC_TYPE_UINT64 (&_xpc_type_uint64)
 
 extern xpc_type_t xpc_get_type(xpc_object_t object);
 extern xpc_object_t xpc_copy(xpc_object_t object);

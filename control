@@ -1,12 +1,12 @@
 Package: com.mal.wifitether16
-Name: WiFi Tether 16
-Version: 0.2.3
+Name: WiFi Tether 16 (Compatibility Beta)
+Version: 0.2.4~beta1
 Architecture: iphoneos-arm64
-Description: Shares an iPhone Wi-Fi connection with a USB-tethered computer on Dopamine and iOS 16.
+Description: Experimental rootless Wi-Fi-to-USB tethering build for testing iOS 15 through 17.
 Maintainer: Mal
 Author: Mal
 Section: Tweaks
-Depends: firmware (>= 16.0), firmware (<< 17.0), preferenceloader
+Depends: firmware (>= 15.0), firmware (<< 18.0), preferenceloader
 Conflicts: com.matt.wifitether16, net.tetherme.tetherme8
 Replaces: com.matt.wifitether16
 Provides: com.matt.wifitether16

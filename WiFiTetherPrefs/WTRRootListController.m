@@ -1,21 +1,25 @@
 #import "WTRRootListController.h"
+#import "../WTCompatibility.h"
 
 #import <CoreFoundation/CoreFoundation.h>
 #import <Preferences/PSSpecifier.h>
 #import <UIKit/UIKit.h>
 #include <notify.h>
 
-static NSString *const WTStatusPath = @"/var/mobile/Library/Preferences/com.mal.wifitether16.status.plist";
-static NSString *const WTPackageVersion = @"0.2.3";
 static const char *WTStatusNotification = "com.mal.wifitether16/StatusChanged";
 
 static CFStringRef WTPreferencesDomain(void) {
     return CFSTR("com.mal.wifitether16");
 }
 
-static CFStringRef WTLegacyPreferencesDomain(void) {
-    // Read the legacy domain once so existing users keep their enabled state.
-    return CFSTR("com.matt.wifitether16");
+static NSDictionary *WTLiveStatus(void) {
+    NSDictionary *status = [NSDictionary dictionaryWithContentsOfFile:WT_BETA_STATUS_PATH];
+    NSDate *timestamp = status[@"Timestamp"];
+    if (![timestamp isKindOfClass:[NSDate class]] || fabs(timestamp.timeIntervalSinceNow) > 10.0) {
+        return @{@"State": @"Monitor unavailable",
+                 @"Message": @"No recent daemon status. Copy Diagnostics to include the last recorded state."};
+    }
+    return status;
 }
 
 @interface WTRHeaderView : UIView
@@ -59,7 +63,7 @@ static CFStringRef WTLegacyPreferencesDomain(void) {
     [self addSubview:subtitleLabel];
 
     UILabel *versionLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    versionLabel.text = [NSString stringWithFormat:@"v%@  •  Mal", WTPackageVersion];
+    versionLabel.text = @"0.2.4 Beta 1  •  Mal";
     versionLabel.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
     versionLabel.textColor = [UIColor tertiaryLabelColor];
     versionLabel.textAlignment = NSTextAlignmentCenter;
@@ -99,7 +103,8 @@ static CFStringRef WTLegacyPreferencesDomain(void) {
     } else if ([displayState hasPrefix:@"Ready"]) {
         displayState = @"Ready";
         color = [UIColor systemBlueColor];
-    } else if ([displayState containsString:@"Error"] ||
+    } else if ([displayState hasPrefix:@"Unsupported"] ||
+               [displayState containsString:@"error"] ||
                [displayState containsString:@"failed"] ||
                [displayState containsString:@"Failed"]) {
         color = [UIColor systemRedColor];
@@ -178,7 +183,7 @@ static CFStringRef WTLegacyPreferencesDomain(void) {
 
 - (NSDictionary *)status {
     if (!self.latestStatus) {
-        self.latestStatus = [NSDictionary dictionaryWithContentsOfFile:WTStatusPath] ?: @{};
+        self.latestStatus = WTLiveStatus();
     }
     return self.latestStatus;
 }
@@ -187,24 +192,10 @@ static CFStringRef WTLegacyPreferencesDomain(void) {
     (void)specifier;
     CFPreferencesSynchronize(WTPreferencesDomain(), kCFPreferencesCurrentUser,
                              kCFPreferencesAnyHost);
-    CFPropertyListRef stored = CFPreferencesCopyValue(CFSTR("Enabled"),
+    CFPropertyListRef stored = CFPreferencesCopyValue(CFSTR(WT_BETA_ENABLE_KEY),
                                                        WTPreferencesDomain(),
                                                        kCFPreferencesCurrentUser,
                                                        kCFPreferencesAnyHost);
-    if (!stored) {
-        CFPreferencesSynchronize(WTLegacyPreferencesDomain(), kCFPreferencesCurrentUser,
-                                 kCFPreferencesAnyHost);
-        stored = CFPreferencesCopyValue(CFSTR("Enabled"),
-                                        WTLegacyPreferencesDomain(),
-                                        kCFPreferencesCurrentUser,
-                                        kCFPreferencesAnyHost);
-        if (stored) {
-            CFPreferencesSetValue(CFSTR("Enabled"), stored, WTPreferencesDomain(),
-                                  kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
-            CFPreferencesSynchronize(WTPreferencesDomain(), kCFPreferencesCurrentUser,
-                                     kCFPreferencesAnyHost);
-        }
-    }
     id value = CFBridgingRelease(stored);
     return [value respondsToSelector:@selector(boolValue)] ? @([value boolValue]) : @NO;
 }
@@ -212,7 +203,7 @@ static CFStringRef WTLegacyPreferencesDomain(void) {
 - (void)setEnabledValue:(NSNumber *)value specifier:(PSSpecifier *)specifier {
     (void)specifier;
     NSNumber *enabled = @([value boolValue]);
-    CFPreferencesSetValue(CFSTR("Enabled"), (__bridge CFPropertyListRef)enabled,
+    CFPreferencesSetValue(CFSTR(WT_BETA_ENABLE_KEY), (__bridge CFPropertyListRef)enabled,
                           WTPreferencesDomain(), kCFPreferencesCurrentUser,
                           kCFPreferencesAnyHost);
     CFPreferencesSynchronize(WTPreferencesDomain(), kCFPreferencesCurrentUser,
@@ -247,9 +238,13 @@ static CFStringRef WTLegacyPreferencesDomain(void) {
 
 - (NSString *)routeValue:(PSSpecifier *)specifier {
     (void)specifier;
-    NSString *interface = [self status][@"RouteInterface"] ?: @"—";
-    return [interface isEqualToString:@"—"] ? @"Not active" :
-        [NSString stringWithFormat:@"%@ · verified", interface];
+    NSDictionary *status = [self status];
+    NSString *interface = status[@"RouteInterface"];
+    if (!interface || [interface isEqualToString:@"—"]) return @"Not active";
+    if ([status[@"State"] hasPrefix:@"Active"]) {
+        return [NSString stringWithFormat:@"%@ · verified", interface];
+    }
+    return interface;
 }
 
 - (NSString *)interceptValue:(PSSpecifier *)specifier {
@@ -265,7 +260,7 @@ static CFStringRef WTLegacyPreferencesDomain(void) {
 
 - (NSString *)versionValue:(PSSpecifier *)specifier {
     (void)specifier;
-    return WTPackageVersion;
+    return WT_BETA_VERSION;
 }
 
 - (NSString *)developerValue:(PSSpecifier *)specifier {
@@ -275,7 +270,7 @@ static CFStringRef WTLegacyPreferencesDomain(void) {
 
 - (NSString *)compatibilityValue:(PSSpecifier *)specifier {
     (void)specifier;
-    return @"iOS 16 · Dopamine";
+    return @"iOS 15–17 · Beta";
 }
 
 - (NSString *)engineValue:(PSSpecifier *)specifier {
@@ -284,7 +279,7 @@ static CFStringRef WTLegacyPreferencesDomain(void) {
 }
 
 - (void)refreshStatus {
-    self.latestStatus = [NSDictionary dictionaryWithContentsOfFile:WTStatusPath] ?: @{};
+    self.latestStatus = WTLiveStatus();
     [self.tetherHeader updateWithState:self.latestStatus[@"State"]];
     for (NSString *identifier in @[@"state", @"wifi", @"usb", @"route",
                                       @"intercept", @"message"]) {
@@ -302,22 +297,37 @@ static CFStringRef WTLegacyPreferencesDomain(void) {
 }
 
 - (void)copyDiagnostics {
-    NSDictionary *status = [self status];
-    NSArray<NSString *> *keys = @[@"State", @"UplinkInterface", @"UplinkAddress",
-                                  @"DownstreamInterface", @"DownstreamAddress",
+    NSDictionary *status = [NSDictionary dictionaryWithContentsOfFile:WT_BETA_STATUS_PATH] ?: @{};
+    NSArray<NSString *> *keys = @[@"State", @"Enabled", @"DaemonPID", @"UplinkInterface",
+                                  @"DownstreamInterface",
                                   @"RouteInterface", @"RuleCount", @"LastIntercept",
                                   @"Message", @"Timestamp"];
     NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithObjects:
-        @"WiFi Tether 16 diagnostics", [NSString stringWithFormat:@"Version: %@", WTPackageVersion],
-        @"Device target: iOS 16 / Dopamine rootless", nil];
+        @"WiFi Tether 16 compatibility beta diagnostics",
+        [NSString stringWithFormat:@"Version: %@", WT_BETA_VERSION],
+        [NSString stringWithFormat:@"Device model: %@", WTSystemString("hw.machine")],
+        [NSString stringWithFormat:@"iOS: %@ (build %@)", [UIDevice currentDevice].systemVersion,
+                                   WTSystemString("kern.osversion")],
+        [NSString stringWithFormat:@"Captured: %@", [NSDate date]], nil];
+    if (!status.count) [lines addObject:@"Daemon status is unavailable."];
     for (NSString *key in keys) {
         id value = status[key];
         if (value) [lines addObject:[NSString stringWithFormat:@"%@: %@", key, value]];
     }
+    NSString *log = [NSString stringWithContentsOfFile:WT_BETA_LOG_PATH
+                                            encoding:NSUTF8StringEncoding error:nil];
+    [lines addObject:@"\nRecent daemon events:"];
+    if (log.length) {
+        NSArray<NSString *> *events = [log componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
+        NSUInteger start = events.count > 80 ? events.count - 80 : 0;
+        [lines addObjectsFromArray:[events subarrayWithRange:NSMakeRange(start, events.count - start)]];
+    } else {
+        [lines addObject:@"No daemon events available. Attach a wifitether16d crash report if present."];
+    }
     [UIPasteboard generalPasteboard].string = [lines componentsJoinedByString:@"\n"];
 
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Diagnostics Copied"
-                                                                    message:@"Live routing details were copied to the clipboard."
+                                                                    message:@"Device details and recent daemon events were copied. If the daemon crashed, attach its iOS analytics report to your issue."
                                                              preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"Done"
                                               style:UIAlertActionStyleDefault

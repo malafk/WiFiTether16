@@ -1,0 +1,36 @@
+name: Compatibility beta test
+description: Report a WiFi Tether 16 beta result, failure, or crash.
+title: "[Beta] iOS <version> on <model>"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Follow the [beta testing guide](https://github.com/malafk/WiFiTether16/blob/main/BETA-TESTING.md).
+        Issues are public. Review crash attachments for personal details.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Device and software
+      description: Include the model, exact iOS version and build, jailbreak name and version, rootless mode, tweak package version, and computer OS and version.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Steps and result
+      description: Say whether normal cellular USB hotspot worked with the beta off. Describe the test steps, what happened, time and time zone, whether USB stayed connected, and whether the computer's public IPv4 matched a known Wi-Fi client.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Copy Diagnostics
+      description: Paste the full output collected during the failure or successful test. If Settings was unavailable, paste the daemon log or explain why no logs were available.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: crash
+    attributes:
+      label: Crash report
+      description: If it crashed, attach the matching wifitether16d, Preferences, or JetsamEvent report from Analytics Data.
