@@ -1,13 +1,14 @@
 # WiFi Tether 16
 
-WiFi Tether 16 shares an iPhone's existing Wi-Fi connection with a computer over
-USB Personal Hotspot. It is designed for rootless Dopamine users on iOS 16 who
-previously relied on TetherMe's Wi-Fi-to-USB routing feature and no longer have a
-compatible release.
+WiFi Tether 16 shares your iPhone's Wi-Fi connection with a computer over USB
+Personal Hotspot. It started as a way to get a PC with no Wi-Fi online and to
+bring back the Wi-Fi-to-USB feature I used in TetherMe.
 
-The tweak does not create a wireless repeater. The iPhone remains connected to
-the upstream Wi-Fi network, while the computer connects to the iPhone using its
-normal USB network adapter.
+- **iOS 16 with rootless Dopamine** · [Stable download](https://github.com/malafk/WiFiTether16/releases/latest)
+- **iOS 15 or 17 with a compatible rootless jailbreak** · [Experimental beta](https://github.com/malafk/WiFiTether16/releases/tag/v0.2.4-beta1) · [Testing guide](BETA-TESTING.md)
+
+The iPhone stays on your existing Wi-Fi network. The computer uses its normal
+iPhone USB network adapter.
 
 ## Showcase
 
@@ -37,6 +38,7 @@ verifies that Personal Hotspot's live NAT route is using the Wi-Fi interface.
 
 The release is hardware-tested on iOS 16.3.1. Other iOS 16 versions may work,
 but should be treated as unverified until reported by users.
+**iOS 15 and 17 are experimental** and need volunteer hardware testing.
 
 Personal Hotspot must already work over USB when using cellular data. This tweak
 changes the upstream route; it does not enable a carrier-disabled hotspot feature.
@@ -126,6 +128,21 @@ The rootless package is written to `packages/`.
   an issue report.
 - If networking behaves unexpectedly, disable the tweak; the original rule set
   is restored immediately.
+
+## Contributing
+
+If you have a jailbroken device, a short test report is a great first
+contribution. Reports where everything worked help map which devices,
+iOS builds, and jailbreaks people can use.
+
+- **Try the beta.** Follow the [testing guide](BETA-TESTING.md) and share how
+  it went in the [beta report form](https://github.com/malafk/WiFiTether16/issues/new?template=compatibility-beta.yml).
+- **Report a bug.** Include the device and jailbreak versions, the steps
+  you took, and **Copy Diagnostics** from the tweak's Settings page. The
+  guide shows where to find a crash report if you need one.
+- **Improve the project.** Corrections to the docs, findings about hotspot
+  behavior, and small pull requests are welcome. For a larger change,
+  open an issue with what you'd like to tackle.
 
 ## Credits
 
