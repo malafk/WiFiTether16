@@ -2,8 +2,8 @@
 
 #include <sys/sysctl.h>
 
-#define WT_BETA_VERSION @"0.2.4~beta1"
-#define WT_BETA_ENABLE_KEY "CompatibilityBeta1Enabled"
+#define WT_BETA_VERSION @"0.2.4~beta2"
+#define WT_BETA_ENABLE_KEY "CompatibilityBeta2Enabled"
 #define WT_BETA_STATUS_PATH @"/var/mobile/Library/Preferences/com.mal.wifitether16.beta-status.plist"
 #define WT_BETA_LOG_PATH @"/var/mobile/Library/Preferences/com.mal.wifitether16.beta.log"
 

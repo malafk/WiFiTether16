@@ -2,11 +2,13 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import "../WTCompatibility.h"
 #import "XPCMinimal.h"
+#import "WTUSBSharing.h"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <ifaddrs.h>
 #include <net/if.h>
+#include <net/if_dl.h>
 #include <notify.h>
 #include <signal.h>
 #include <string.h>
@@ -42,6 +44,76 @@ extern void PFUserRelease(PFUserRef user, void *context) WT_OPTIONAL;
 static NSString *const WTInterceptPath = @"/var/mobile/Library/Preferences/com.mal.wifitether16.beta-intercept.plist";
 static const char *WTNotification = "com.mal.wifitether16/Reload";
 static const NSTimeInterval WTPollInterval = 2.0;
+static NSDictionary *WTLatestDiagnostics;
+static NSDictionary *WTInstalledPackages;
+static NSArray *WTRecentCrashes;
+
+static NSArray *WTCollectCrashSummaries(void) {
+    NSFileManager *files = [NSFileManager defaultManager];
+    NSMutableArray *reports = [NSMutableArray array];
+    for (NSString *directory in @[@"/var/mobile/Library/Logs/CrashReporter",
+                                  @"/Library/Logs/CrashReporter"]) {
+        NSArray *names = [files contentsOfDirectoryAtPath:directory error:nil];
+        names = [names sortedArrayUsingSelector:@selector(compare:)];
+        for (NSString *name in [names reverseObjectEnumerator]) {
+            if (![name hasSuffix:@".ips"] ||
+                (![name hasPrefix:@"wifitether16d"] && ![name hasPrefix:@"Preferences"])) continue;
+            NSString *path = [directory stringByAppendingPathComponent:name];
+            NSDictionary *attributes = [files attributesOfItemAtPath:path error:nil];
+            if (![attributes[NSFileType] isEqual:NSFileTypeRegular] ||
+                [attributes[NSFileSize] unsignedLongLongValue] > 512 * 1024) continue;
+            NSData *data = [NSData dataWithContentsOfFile:path];
+            NSString *text = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+            if (!text || ([name hasPrefix:@"Preferences"] && ![text containsString:@"WiFiTether16Prefs"])) continue;
+            NSRange line = [text rangeOfString:@"\n"];
+            NSString *body = line.location == NSNotFound ? text : [text substringFromIndex:NSMaxRange(line)];
+            id crash = [NSJSONSerialization JSONObjectWithData:[body dataUsingEncoding:NSUTF8StringEncoding]
+                                                     options:0 error:nil];
+            if (![crash isKindOfClass:[NSDictionary class]]) continue;
+            NSMutableDictionary *summary = [NSMutableDictionary dictionaryWithObject:name forKey:@"file"];
+            for (NSString *key in @[@"procName", @"captureTime", @"exception", @"termination", @"faultingThread"]) {
+                if (crash[key]) summary[key] = crash[key];
+            }
+            NSArray *threads = crash[@"threads"];
+            id faultingThread = crash[@"faultingThread"];
+            NSUInteger index = [faultingThread isKindOfClass:[NSNumber class]]
+                ? [faultingThread unsignedIntegerValue] : NSNotFound;
+            if ([threads isKindOfClass:[NSArray class]] && index < threads.count &&
+                [threads[index] isKindOfClass:[NSDictionary class]]) {
+                NSArray *frames = threads[index][@"frames"];
+                if ([frames isKindOfClass:[NSArray class]]) {
+                    summary[@"faultingFrames"] = [frames subarrayWithRange:NSMakeRange(0, MIN(frames.count, 40))];
+                }
+            }
+            NSMutableArray *images = [NSMutableArray array];
+            id usedImages = crash[@"usedImages"];
+            if (![usedImages isKindOfClass:[NSArray class]]) usedImages = @[];
+            for (NSDictionary *image in usedImages) {
+                if (![image isKindOfClass:[NSDictionary class]]) continue;
+                NSMutableDictionary *info = [NSMutableDictionary dictionary];
+                for (NSString *key in @[@"name", @"uuid", @"arch", @"base", @"size"]) {
+                    if (image[key]) info[key] = image[key];
+                }
+                [images addObject:info];
+            }
+            summary[@"images"] = images;
+            if ([NSPropertyListSerialization propertyList:summary isValidForFormat:NSPropertyListXMLFormat_v1_0]) {
+                [reports addObject:summary];
+            }
+            if (reports.count == 2) return reports;
+        }
+    }
+    return reports;
+}
+static NSDictionary *WTHotspotPreferences(void) {
+    NSDictionary *source = [NSDictionary dictionaryWithContentsOfFile:
+        @"/Library/Preferences/SystemConfiguration/com.apple.MobileInternetSharing.plist"];
+    NSMutableDictionary *result = [NSMutableDictionary dictionary];
+    for (NSString *key in @[@"State", @"UState", @"Version"]) {
+        if ([source[key] isKindOfClass:[NSNumber class]]) result[key] = source[key];
+    }
+    return result;
+}
 
 static NSArray<NSString *> *WTMissingPacketFilterSymbols(void) {
     NSMutableArray<NSString *> *missing = [NSMutableArray array];
@@ -76,8 +148,9 @@ static void WTLog(NSString *message) {
         info.st_nlink == 1) {
         if ((info.st_mode & 0777) != 0644) (void)fchmod(fd, 0644);
         if (info.st_size >= 64 * 1024) (void)ftruncate(fd, 0);
+        NSString *singleLine = [message stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
         NSString *entry = [NSString stringWithFormat:@"%@ pid=%d %@\n",
-                           [NSDate date], getpid(), message];
+                           [NSDate date], getpid(), singleLine];
         NSData *data = [entry dataUsingEncoding:NSUTF8StringEncoding];
         (void)write(fd, data.bytes, data.length);
     }
@@ -88,6 +161,13 @@ static void WTLog(NSString *message) {
 @property(nonatomic, copy) NSString *name;
 @property(nonatomic, copy) NSString *address;
 @property(nonatomic) uint32_t functionalType;
+@property(nonatomic) unsigned int flags;
+@property(nonatomic) uint32_t mtu;
+@property(nonatomic) uint64_t packetsIn;
+@property(nonatomic) uint64_t packetsOut;
+@property(nonatomic) uint64_t errorsIn;
+@property(nonatomic) uint64_t errorsOut;
+@property(nonatomic) BOOL hasIPv6;
 @end
 
 @implementation WTInterface
@@ -105,6 +185,7 @@ static void WTLog(NSString *message) {
 @property(nonatomic, copy) NSString *compatibilityError;
 @property(nonatomic) BOOL sampledBridge;
 @property(nonatomic) BOOL verificationFailed;
+@property(nonatomic, strong) WTUSBSharing *usbSharing;
 - (void)start;
 - (void)tick;
 - (void)stop;
@@ -134,16 +215,27 @@ static NSDictionary<NSString *, WTInterface *> *WTInterfaces(void) {
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
     int socketDescriptor = socket(AF_INET, SOCK_DGRAM, 0);
     for (struct ifaddrs *item = list; item; item = item->ifa_next) {
-        if (!item->ifa_name || !item->ifa_addr || item->ifa_addr->sa_family != AF_INET) continue;
-        if (!(item->ifa_flags & IFF_UP)) continue;
+        if (!item->ifa_name || !item->ifa_addr) continue;
         NSString *name = [NSString stringWithUTF8String:item->ifa_name];
-        NSString *address = WTIPv4String(item->ifa_addr);
-        if (!name || !address) continue;
-        WTInterface *interface = [WTInterface new];
-        interface.name = name;
-        interface.address = address;
-        interface.functionalType = WTFunctionalType(socketDescriptor, item->ifa_name);
-        result[name] = interface;
+        if (!name) continue;
+        WTInterface *interface = result[name];
+        if (!interface) {
+            interface = [WTInterface new];
+            interface.name = name;
+            interface.flags = item->ifa_flags;
+            interface.functionalType = WTFunctionalType(socketDescriptor, item->ifa_name);
+            result[name] = interface;
+        }
+        if (item->ifa_addr->sa_family == AF_INET) interface.address = WTIPv4String(item->ifa_addr);
+        if (item->ifa_addr->sa_family == AF_INET6) interface.hasIPv6 = YES;
+        if (item->ifa_addr->sa_family == AF_LINK && item->ifa_data) {
+            struct if_data *data = item->ifa_data;
+            interface.mtu = data->ifi_mtu;
+            interface.packetsIn = data->ifi_ipackets;
+            interface.packetsOut = data->ifi_opackets;
+            interface.errorsIn = data->ifi_ierrors;
+            interface.errorsOut = data->ifi_oerrors;
+        }
     }
     if (socketDescriptor >= 0) close(socketDescriptor);
     freeifaddrs(list);
@@ -152,9 +244,49 @@ static NSDictionary<NSString *, WTInterface *> *WTInterfaces(void) {
 
 static WTInterface *WTWiFiInterface(NSDictionary<NSString *, WTInterface *> *interfaces) {
     for (WTInterface *interface in interfaces.allValues) {
-        if (interface.functionalType == IFRTYPE_FUNCTIONAL_WIFI_INFRA) return interface;
+        if (interface.functionalType == IFRTYPE_FUNCTIONAL_WIFI_INFRA &&
+            (interface.flags & IFF_UP) && interface.address.length) return interface;
     }
     return nil;
+}
+
+static NSArray *WTInterfaceDiagnostics(NSDictionary<NSString *, WTInterface *> *interfaces) {
+    NSMutableArray *rows = [NSMutableArray array];
+    for (NSString *name in [interfaces.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        WTInterface *item = interfaces[name];
+        [rows addObject:@{@"name": name, @"type": @(item.functionalType),
+            @"flags": [NSString stringWithFormat:@"0x%x", item.flags],
+            @"IPv4": @(item.address.length > 0), @"IPv6": @(item.hasIPv6),
+            @"MTU": @(item.mtu), @"packetsIn": @(item.packetsIn),
+            @"packetsOut": @(item.packetsOut), @"errorsIn": @(item.errorsIn),
+            @"errorsOut": @(item.errorsOut)}];
+    }
+    return rows;
+}
+
+static NSDictionary *WTPackageDiagnostics(void) {
+    NSMutableDictionary *versions = [NSMutableDictionary dictionary];
+    NSArray *packages = @[@"com.mal.wifitether16", @"preferenceloader", @"ellekit",
+                           @"org.coolstar.sileo", @"xyz.willy.zebra", @"openssh"];
+    for (NSString *path in @[@"/var/jb/Library/dpkg/status", @"/var/jb/var/lib/dpkg/status"]) {
+        NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+        if (!text.length) continue;
+        for (NSString *entry in [text componentsSeparatedByString:@"\n\n"]) {
+            NSString *package = nil;
+            NSString *version = nil;
+            NSString *status = nil;
+            for (NSString *line in [entry componentsSeparatedByString:@"\n"]) {
+                if ([line hasPrefix:@"Package: "]) package = [line substringFromIndex:9];
+                if ([line hasPrefix:@"Version: "]) version = [line substringFromIndex:9];
+                if ([line hasPrefix:@"Status: "]) status = [line substringFromIndex:8];
+            }
+            if ([packages containsObject:package] && version && [status isEqualToString:@"install ok installed"]) {
+                versions[package] = version;
+            }
+        }
+        break;
+    }
+    return versions;
 }
 
 static WTInterface *WTHotspotInterface(NSDictionary<NSString *, WTInterface *> *interfaces) {
@@ -194,6 +326,22 @@ static void WTWriteStatus(NSString *state, NSString *message, BOOL enabled,
                           NSNumber *ruleCount, NSString *routeInterface) {
     NSDictionary *intercept = WTIntercept();
     NSMutableDictionary *status = [NSMutableDictionary dictionary];
+    if (WTLatestDiagnostics) [status addEntriesFromDictionary:WTLatestDiagnostics];
+    status[@"InstalledPackages"] = WTInstalledPackages ?: @{};
+    status[@"SystemHotspotPreferences"] = WTHotspotPreferences();
+    status[@"ReportSchema"] = @2;
+    static NSTimeInterval crashScanAt;
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    if (!WTRecentCrashes || now >= crashScanAt) {
+        WTRecentCrashes = WTCollectCrashSummaries();
+        crashScanAt = now + 60.0;
+    }
+    status[@"RecentCrashSummaries"] = WTRecentCrashes ?: @[];
+    status[@"DaemonVersion"] = WT_BETA_VERSION;
+    int forwarding = -1;
+    size_t forwardingSize = sizeof(forwarding);
+    (void)sysctlbyname("net.inet.ip.forwarding", &forwarding, &forwardingSize, NULL, 0);
+    status[@"IPv4Forwarding"] = @(forwarding);
     status[@"State"] = state ?: @"Unknown";
     status[@"Message"] = message ?: @"";
     status[@"Enabled"] = @(enabled);
@@ -565,6 +713,15 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
     NSDictionary *interfaces = WTInterfaces();
     WTInterface *upstream = WTWiFiInterface(interfaces);
     WTInterface *downstream = WTHotspotInterface(interfaces);
+    WTLatestDiagnostics = @{@"Interfaces": WTInterfaceDiagnostics(interfaces),
+                            @"USBStartup": self.usbSharing.diagnostics};
+    static NSTimeInterval lastSnapshot;
+    if (enabled && NSProcessInfo.processInfo.systemUptime - lastSnapshot >= 10) {
+        NSData *data = [NSJSONSerialization dataWithJSONObject:WTLatestDiagnostics[@"Interfaces"] options:0 error:nil];
+        NSString *snapshot = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"unavailable";
+        WTLog([@"Interface snapshot " stringByAppendingString:snapshot]);
+        lastSnapshot = NSProcessInfo.processInfo.systemUptime;
+    }
 
     if (self.compatibilityError) {
         WTWriteStatus(@"Unsupported setup", self.compatibilityError, enabled,
@@ -577,12 +734,16 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
     }
     if (!enabled) {
         [self clearAppliedStateRestoring:(downstream != nil)];
+        [self.usbSharing stop];
+        WTLatestDiagnostics = @{@"Interfaces": WTInterfaceDiagnostics(interfaces),
+                                @"USBStartup": self.usbSharing.diagnostics};
         WTWriteStatus(@"Disabled", @"Enable the switch before connecting the USB tether client.",
                       NO, upstream, downstream, nil, nil);
         return;
     }
     if (!upstream) {
         [self clearAppliedStateRestoring:(downstream != nil)];
+        [self.usbSharing stop];
         NSString *names = [[interfaces.allKeys sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@", "];
         WTWriteStatus(@"Waiting for Wi-Fi",
                       [NSString stringWithFormat:@"No IPv4 Wi-Fi interface detected. Disconnect USB to avoid cellular fallback. IPv4 interfaces: %@.",
@@ -594,10 +755,16 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
     if (!downstream && self.applied) {
         [self clearAppliedStateRestoring:NO];
     }
+    [self.usbSharing updateWithWiFi:upstream.name bridgePresent:(downstream != nil)];
+    WTLatestDiagnostics = @{@"Interfaces": WTInterfaceDiagnostics(interfaces),
+                            @"USBStartup": self.usbSharing.diagnostics};
     if (!downstream) {
         NSString *names = [[interfaces.allKeys sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@", "];
-        WTWriteStatus(@"Ready — connect USB",
-                      [NSString stringWithFormat:@"No hotspot bridge detected. Connect USB with Personal Hotspot on. IPv4 interfaces: %@.",
+        NSDictionary *usb = self.usbSharing.diagnostics;
+        BOOL startupFailed = [usb[@"USBStartupStage"] isEqualToString:@"Startup failed"];
+        WTWriteStatus(startupFailed ? @"USB startup failed" : @"Starting USB sharing",
+                      [NSString stringWithFormat:@"%@. %@ Interfaces: %@.",
+                       usb[@"USBStartupStage"], usb[@"USBStartupError"],
                        names.length ? names : @"none"],
                       YES, upstream, nil, nil, nil);
         return;
@@ -615,8 +782,27 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
     NSMutableArray<NSString *> *shape = [NSMutableArray array];
     NSString *inspectError = WTInspectInternetSharingRules(
         self.queue, upstream.name, &wifiNAT, &cellularNAT, &routeInterface, &ruleCount, shape);
+    NSMutableDictionary *diagnostics = [WTLatestDiagnostics mutableCopy];
+    diagnostics[@"PFRuleSummary"] = [shape componentsJoinedByString:@", "];
+    diagnostics[@"PFReadError"] = inspectError ?: @"none";
+    WTLatestDiagnostics = diagnostics;
+    static NSString *previousShape;
+    NSString *currentShape = diagnostics[@"PFRuleSummary"];
+    if (![previousShape isEqualToString:currentShape]) {
+        WTLog([NSString stringWithFormat:@"PF action/interface/table layout: %@ read=%@",
+               currentShape, diagnostics[@"PFReadError"]]);
+        previousShape = currentShape;
+    }
 
     if (wifiNAT && !cellularNAT) {
+        NSString *defaultPass = [NSString stringWithFormat:@"0/%@/-", downstream.name];
+        NSString *mainTablePass = [NSString stringWithFormat:@"0/%@/0", downstream.name];
+        if (![shape containsObject:defaultPass] && ![shape containsObject:mainTablePass]) {
+            WTWriteStatus(@"Routing error",
+                          @"Wi-Fi NAT exists but the bridge pass rule does not use the main routing table. Copy Diagnostics.",
+                          YES, upstream, downstream, @(ruleCount), routeInterface);
+            return;
+        }
         self.lastAppliedAt = nil;
         NSString *message = [NSString stringWithFormat:
             @"Verified: iOS Personal Hotspot NAT is using %@, not cellular.", upstream.name];
@@ -680,6 +866,11 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
 - (void)start {
     NSProcessInfo *process = [NSProcessInfo processInfo];
     NSInteger major = process.operatingSystemVersion.majorVersion;
+    self.usbSharing = [[WTUSBSharing alloc] initWithQueue:self.queue logger:^(NSString *entry) {
+        WTLog(entry);
+    }];
+    WTInstalledPackages = WTPackageDiagnostics();
+    WTLog([NSString stringWithFormat:@"Installed package versions: %@", WTInstalledPackages]);
     WTLog([NSString stringWithFormat:@"Starting %@ on %@, iOS %@, build %@, euid=%u.",
            WT_BETA_VERSION, WTSystemString("hw.machine"), process.operatingSystemVersionString,
            WTSystemString("kern.osversion"), geteuid()]);
@@ -722,6 +913,7 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
     self.stopped = YES;
     NSDictionary *interfaces = WTInterfaces();
     [self clearAppliedStateRestoring:(WTHotspotInterface(interfaces) != nil)];
+    [self.usbSharing stop];
     WTWriteStatus(@"Stopped", @"The verification monitor is not running.", WTEnabled(),
                   nil, nil, nil, nil);
     exit(0);

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.4 Beta 2
+
+- Adds experimental USB-sharing startup with Cellular Data disabled.
+- Requests the Apple USB Ethernet function and a Wi-Fi-bound sharing service.
+- Discovers the USB driver interface and explicitly enables its link.
+- Bounds startup requests, retries, and cleanup to the beta's own session.
+- Includes startup replies, interface flags/counters, PF layout, forwarding state,
+  package versions, and available crash summaries in Copy Diagnostics.
+- Resets the beta switch to off on first beta 2 install.
+
 ## 0.2.4 Beta 1
 
 - Experimental rootless iOS 15 and 17 compatibility build with an opt-in switch.

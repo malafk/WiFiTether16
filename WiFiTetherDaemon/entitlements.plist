@@ -8,5 +8,9 @@
     <true/>
     <key>com.apple.pf.allow</key>
     <true/>
+    <key>com.apple.MobileInternetSharing.allow</key>
+    <true/>
+    <key>com.apple.private.MobileInternetSharingStateException.allow</key>
+    <true/>
 </dict>
 </plist>

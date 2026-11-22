@@ -63,7 +63,7 @@ static NSDictionary *WTLiveStatus(void) {
     [self addSubview:subtitleLabel];
 
     UILabel *versionLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    versionLabel.text = @"0.2.4 Beta 1  •  Mal";
+    versionLabel.text = @"0.2.4 Beta 2  •  Mal";
     versionLabel.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
     versionLabel.textColor = [UIColor tertiaryLabelColor];
     versionLabel.textAlignment = NSTextAlignmentCenter;
@@ -301,7 +301,10 @@ static NSDictionary *WTLiveStatus(void) {
     NSArray<NSString *> *keys = @[@"State", @"Enabled", @"DaemonPID", @"UplinkInterface",
                                   @"DownstreamInterface",
                                   @"RouteInterface", @"RuleCount", @"LastIntercept",
-                                  @"Message", @"Timestamp"];
+                                  @"Message", @"Timestamp", @"DaemonVersion", @"ReportSchema",
+                                  @"IPv4Forwarding", @"InstalledPackages", @"SystemHotspotPreferences",
+                                  @"USBStartup", @"Interfaces", @"PFRuleSummary", @"PFReadError",
+                                  @"RecentCrashSummaries"];
     NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithObjects:
         @"WiFi Tether 16 compatibility beta diagnostics",
         [NSString stringWithFormat:@"Version: %@", WT_BETA_VERSION],
@@ -319,7 +322,7 @@ static NSDictionary *WTLiveStatus(void) {
     [lines addObject:@"\nRecent daemon events:"];
     if (log.length) {
         NSArray<NSString *> *events = [log componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
-        NSUInteger start = events.count > 80 ? events.count - 80 : 0;
+        NSUInteger start = events.count > 240 ? events.count - 240 : 0;
         [lines addObjectsFromArray:[events subarrayWithRange:NSMakeRange(start, events.count - start)]];
     } else {
         [lines addObject:@"No daemon events available. Attach a wifitether16d crash report if present."];

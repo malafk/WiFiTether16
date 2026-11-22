@@ -1,62 +1,64 @@
-# WiFi Tether 16 Compatibility Beta 1
+# WiFi Tether 16 Compatibility Beta 2
 
-This rootless `.deb` targets iOS 15–17. iOS 15 and 17 support is experimental.
-Start with an iPhone running iOS 15.8.x or 17.x and a compatible rootless
-Dopamine jailbreak. Results on rootless palera1n are welcome as a separate
-configuration. This beta is for Wi-Fi-to-USB tethering.
+This experimental rootless build targets iOS 15–17. Beta 2 adds an attempt to
+start USB tethering while Cellular Data is off. The new startup path is
+unverified on hardware. The iOS 17.0.3 report that prompted this change is
+[issue #1](https://github.com/malafk/WiFiTether16/issues/1).
 
 ## Run the test
 
-1. Join a known Wi-Fi network. Temporarily turn off VPN or proxy apps for a
-   clean baseline. Ensure normal Personal Hotspot works over USB on your
-   computer. This baseline uses your cellular data, so keep it brief.
-2. Install `WiFiTether16_0.2.4-beta1_rootless-ios15-17.deb` with Sileo or
-   Zebra. If the stable tweak is installed, the beta takes its place. Its
-   **Route Hotspot Through Wi-Fi** switch starts off on first install.
-3. Open **Settings → WiFi Tether 16**, confirm **0.2.4 Beta 1**, and enable the
-   switch while the phone is still on Wi-Fi. Turn on Personal Hotspot, then
-   connect and trust the computer over USB.
-4. Disable the computer's other internet connections. Wait for
-   **Active — Wi-Fi → USB**, then load websites or run an IPv4-only HTTPS
-   request. Compare the computer's public IPv4 to a known Wi-Fi client's
-   public IPv4 on the same network. Record whether they match. The status
-   alone verifies the rule, so include the result of the traffic test.
-5. Check that traffic still works after two minutes and after one USB reconnect.
-   If it stops, collect diagnostics before toggling anything. If the status
-   drops or the phone leaves Wi-Fi, unplug USB to avoid cellular fallback.
+1. Install `WiFiTether16_0.2.4-beta2_rootless-ios15-17.deb` using Sileo or
+   Zebra, then reopen Settings. Confirm **0.2.4 Beta 2**. The new switch starts
+   off when upgrading from beta 1.
+2. Join a working Wi-Fi network on the phone. Turn **Cellular Data off**.
+   Temporarily disable VPN or proxy apps for the baseline.
+3. Connect the phone to the computer with a data-capable USB cable. Keep the
+   phone unlocked and trust the computer if prompted.
+4. Open **Settings → WiFi Tether 16** and enable **Route Hotspot Through Wi-Fi**.
+   Apple's Personal Hotspot switch can stay off or greyed out. This beta
+   attempts USB sharing directly.
+5. Wait up to 30 seconds. Record the tweak's status and the computer's USB
+   network status. If startup fails, use **Copy Diagnostics** and save the
+   complete output before toggling anything. The daemon allows up to three
+   startup attempts with a delay between failed attempts.
+6. If the status becomes **Active — Wi-Fi → USB**, disable other internet
+   connections on the computer and load a few websites. Let the connection run
+   for two minutes. Confirm that Cellular Data stayed off throughout.
+7. Compare the computer's public IPv4 to a known Wi-Fi client's public IPv4
+   on the same network. Report whether they matched. The Active status
+   verifies the live NAT rule, so include the actual traffic-test result.
+8. If it works, try one USB reconnect. If it stops, save diagnostics from the
+   failed state before turning the tweak off.
 
-To stop testing, turn the beta off and unplug USB. If ordinary tethering
-behaves unexpectedly, turn Personal Hotspot off and on. You can uninstall the
-beta through your package manager. On iOS 16, reinstall the stable package
-to go back to it.
+To stop testing, turn the tweak off and unplug USB. The daemon releases the
+sharing client it created and restores the USB link state. If ordinary
+tethering needs recovery, disable the tweak and toggle Personal Hotspot.
+On iOS 16 you can reinstall the stable release through your package manager.
 
-## Report a result
+## Send one complete report
 
-Use the [beta report form](https://github.com/malafk/WiFiTether16/issues/new?template=compatibility-beta.yml) with
-the following details. Working setups help establish compatibility too.
+Use the [beta report form](https://github.com/malafk/WiFiTether16/issues/new?template=compatibility-beta.yml).
+Include your jailbreak name/version, computer OS/version, test steps, whether
+Cellular Data remained off, and whether the computer showed a USB adapter.
+Paste **all** of Copy Diagnostics. Successful tests are welcome too.
 
-- iPhone model, full iOS version and build, jailbreak name and version,
-  rootless mode, and package version.
-- Computer OS and version. Say whether ordinary cellular USB tethering
-  worked with the beta switch off.
-- Exact steps, actual result, and approximate time of failure with time zone.
-  Include whether the phone stayed on Wi-Fi and whether the computer still
-  showed the USB network as connected. For a passing test, report whether
-  the IPv4 matched and how long it worked.
-- Paste **Settings → WiFi Tether 16 → Copy Diagnostics** from the failing
-  state. The export includes the device model and OS build, the daemon's
-  PID and recent events, and the live route status. It omits IP addresses
-  and Wi-Fi network names.
-- If the daemon or Settings crashed, open **Settings → Privacy** (iOS 15)
-  or **Privacy & Security** → **Analytics & Improvements → Analytics Data**.
-  Attach the newest relevant `wifitether16d…ips` or `Preferences…ips` near
-  the failure time. If you find a matching `JetsamEvent…ips` that names the
-  daemon, include it. A `.txt` extension can help if the issue editor rejects
-  the attachment. Review crash files for personal details before posting.
-  [Apple's crash log guide](https://developer.apple.com/documentation/xcode/acquiring-crash-reports-and-diagnostic-logs)
+The export includes device and firmware details, the daemon version and PID,
+startup stage and retry count, USB configuration errors, numeric MIS replies,
+interface types/flags/MTU/counters, forwarding state, the PF rule layout,
+installed tweak package versions, and recent events across daemon restarts.
+Available matching Apple crash reports are summarized with the faulting stack
+and binary UUIDs. The maintainer keeps matching debug symbols for this build.
+Jailbreak version and computer-side behavior still need to be supplied manually.
 
-If the tweak's Settings page fails to open and you already have local
-terminal access on the phone, the daemon log is available at
-`/var/mobile/Library/Preferences/com.mal.wifitether16.beta.log`.
-It records recent events across daemon restarts. If no log exists, include
-the install or launch error and any matching crash report.
+The normal diagnostic export omits network addresses and Wi-Fi names. Review
+the report before posting it publicly. If a crash summary is missing or further
+frames are needed, the full matching report is in **Settings → Privacy**
+(iOS 15) or **Privacy & Security → Analytics & Improvements → Analytics Data**.
+Look for `wifitether16d…ips` or a matching `Preferences…ips`. Review full
+crash files for personal details before attaching them.
+[Apple's crash log guide](https://developer.apple.com/documentation/xcode/acquiring-crash-reports-and-diagnostic-logs)
+
+If Settings fails to open and you have terminal or file access, the daemon log
+is at `/var/mobile/Library/Preferences/com.mal.wifitether16.beta.log` and the
+last structured snapshot is at
+`/var/mobile/Library/Preferences/com.mal.wifitether16.beta-status.plist`.

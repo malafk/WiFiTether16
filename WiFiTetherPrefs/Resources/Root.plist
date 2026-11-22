@@ -10,7 +10,7 @@
             <key>label</key>
             <string>WI-FI USB TETHERING</string>
             <key>footerText</key>
-            <string>Compatibility beta for rootless iOS 15–17. First verify normal USB Personal Hotspot with this switch off. Join Wi-Fi before enabling it, and copy diagnostics if the connection fails.</string>
+            <string>Beta 2 attempts USB sharing with Cellular Data off. Join Wi-Fi, connect and trust the computer over USB, then enable this switch. Apple’s Personal Hotspot switch can stay off. Copy Diagnostics after 30 seconds if startup fails.</string>
         </dict>
         <dict>
             <key>cell</key>
@@ -20,7 +20,7 @@
             <key>default</key>
             <false/>
             <key>key</key>
-            <string>CompatibilityBeta1Enabled</string>
+            <string>CompatibilityBeta2Enabled</string>
             <key>get</key>
             <string>enabledValue:</string>
             <key>set</key>
