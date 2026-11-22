@@ -18,14 +18,14 @@ body:
     id: result
     attributes:
       label: Steps and result
-      description: Say whether normal cellular USB hotspot worked with the beta off. Describe the test steps, what happened, time and time zone, whether USB stayed connected, and whether the computer's public IPv4 matched a known Wi-Fi client.
+      description: Include whether Cellular Data stayed off, whether the computer showed a USB adapter, the exact steps and failure time with time zone, and the result of the two-minute internet test and IPv4 comparison.
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
       label: Copy Diagnostics
-      description: Paste the full output collected during the failure or successful test. If Settings was unavailable, paste the daemon log or explain why no logs were available.
+      description: Paste all of Copy Diagnostics from beta 2 while the issue is happening. It includes startup stages/replies, interface counters, PF layout, and available crash summaries. If Settings was unavailable, include the daemon log and status snapshot.
       render: text
     validations:
       required: true
