@@ -5,11 +5,13 @@ Personal Hotspot. It started as a way to get a PC with no Wi-Fi online and to
 bring back the Wi-Fi-to-USB feature I used in TetherMe.
 
 - **iOS 16 with rootless Dopamine** · [Stable download](https://github.com/malafk/WiFiTether16/releases/latest)
-- **iOS 15 or 17 with a compatible rootless jailbreak** · [Experimental beta 2](https://github.com/malafk/WiFiTether16/releases/tag/v0.2.4-beta2) · [Testing guide](BETA-TESTING.md)
+- **iOS 15 or 17 with a compatible rootless jailbreak** · [Experimental beta 3](https://github.com/malafk/WiFiTether16/releases/tag/v0.2.4-beta3) · [Testing guide](BETA-TESTING.md)
 
-Beta 2 adds experimental USB startup with Cellular Data off and expands
-Copy Diagnostics with startup replies, interface counters, and available crash
-summaries. Hardware verification of this new path is pending.
+Beta 3 addresses the iOS 17.0.3 hotspot rule error in [issue #2](https://github.com/malafk/WiFiTether16/issues/2)
+and tries a direct USB connection if iOS refuses sharing with Cellular Data
+off. This path temporarily enables IPv4 forwarding and still needs hardware
+testing. See the [beta source](https://github.com/malafk/WiFiTether16/tree/compatibility-beta)
+and [testing guide](BETA-TESTING.md). The instructions below are for stable iOS 16.
 
 The iPhone stays on your existing Wi-Fi network. The computer uses its normal
 iPhone USB network adapter.
