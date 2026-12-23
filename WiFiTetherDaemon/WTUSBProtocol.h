@@ -25,6 +25,13 @@ static inline BOOL WTValidUSBConfigurationReply(const WTUSBConfigurationReply *r
            reply->returnCode == KERN_SUCCESS && reply->status != 0;
 }
 
+// Only a definitive refusal to start the service qualifies. Never fall back on
+// a timeout: iOS may already be creating its own bridge.
+static inline BOOL WTDirectCandidate(uint64_t command, xpc_object_t reply) {
+    return command == 1001 && reply && xpc_get_type(reply) == XPC_TYPE_DICTIONARY &&
+           xpc_dictionary_get_uint64(reply, "response") == 2000;
+}
+
 static inline xpc_object_t WTCreateUSBStartParameters(NSString *usb, NSString *wifi) {
     if (!usb.length || !wifi.length || [usb isEqualToString:wifi] ||
         usb.length >= IFNAMSIZ || wifi.length >= IFNAMSIZ ||

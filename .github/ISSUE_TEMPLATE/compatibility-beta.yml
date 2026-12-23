@@ -25,7 +25,7 @@ body:
     id: logs
     attributes:
       label: Copy Diagnostics
-      description: Paste all of Copy Diagnostics from beta 2 while the issue is happening. It includes startup stages/replies, interface counters, PF layout, and available crash summaries. If Settings was unavailable, include the daemon log and status snapshot.
+      description: Confirm Beta 3 in Settings and copy diagnostics before unplugging or toggling anything. Include the full output with USB startup, DHCP counters, PF layout, and crash summaries. Review for personal details first. If Settings was unavailable, include the daemon log and status snapshot.
       render: text
     validations:
       required: true

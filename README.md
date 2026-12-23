@@ -1,6 +1,6 @@
 # WiFi Tether 16
 
-**Compatibility Beta 2** targets rootless iOS 15–17 for volunteer testing.
+**Compatibility Beta 3** targets rootless iOS 15–17 for volunteer testing.
 The beta and its iOS 15 and 17 ports are unverified on hardware. See the
 [tester guide](BETA-TESTING.md) for setup and crash reporting.
 
@@ -23,10 +23,10 @@ verifies that Personal Hotspot's live NAT route is using the Wi-Fi interface.
 ## Features
 
 - Routes USB Personal Hotspot traffic through the iPhone's active Wi-Fi link.
-- Preserves Apple's USB gadget, DHCP, DNS proxy, and hotspot implementation.
+- Uses Apple's DHCP and DNS service when Personal Hotspot is available.
 - Detects Wi-Fi by functional interface type instead of assuming a fixed `en0`.
 - Verifies the live NAT rule before reporting **Active — Wi-Fi → USB**.
-- Restores Apple's original cellular tether route immediately when disabled.
+- Restores saved Apple rules on disable if the rewritten route is still present.
 - Provides live interface, route, and diagnostic information in Settings.
 - Includes a one-tap diagnostics copier for troubleshooting and bug reports.
 
@@ -42,13 +42,13 @@ success on iOS 16.7.16 with Dopamine. That testing applies to those earlier
 builds. The beta checks for the required PacketFilter symbols and skips the
 rewrite when it finds an unfamiliar cellular rule layout.
 
-Beta 2 adds an experimental USB-sharing startup path with Cellular Data off.
-It requests the USB Ethernet function and a sharing service bound to the active
-Wi-Fi interface. This path needs hardware confirmation, including on iOS 17.0.3.
+Beta 3 handles the extra iOS 17.0.3 pass rule in [issue #2](https://github.com/malafk/WiFiTether16/issues/2).
+If iOS declines to start sharing with Cellular Data off, it can try a direct
+USB link. This experimental path still needs hardware testing.
 
 ## Installation
 
-1. Get the compatibility beta `.deb` from the [prerelease](https://github.com/malafk/WiFiTether16/releases/tag/v0.2.4-beta2).
+1. Get the compatibility beta `.deb` from the [prerelease](https://github.com/malafk/WiFiTether16/releases/tag/v0.2.4-beta3).
 2. Open it in Sileo or Zebra and install it.
 3. Reopen **Settings > WiFi Tether 16**.
 
@@ -59,7 +59,7 @@ off-by-default switch. See [how to run and report a beta test](BETA-TESTING.md).
 
 1. Join the desired Wi-Fi network on the iPhone.
 2. Open **Settings > WiFi Tether 16**.
-3. Turn **Cellular Data off** for the beta 2 test.
+3. Turn **Cellular Data off** and leave Personal Hotspot off, even if greyed out.
 4. Connect and trust the computer over USB.
 5. Enable **Route Hotspot Through Wi-Fi** in the tweak.
 6. Wait up to 30 seconds for **Active — Wi-Fi → USB**, then test real traffic.
@@ -69,7 +69,7 @@ The Settings page should show:
 - **Status:** Active — Wi-Fi → USB
 - **NAT Route:** a verified Wi-Fi interface such as `en2`
 - **Wi-Fi Uplink:** the iPhone's Wi-Fi address
-- **USB Interface:** normally `bridge100 · 172.20.10.1`
+- **USB Interface:** a USB adapter at `172.20.10.17` in direct mode or normally `bridge100 · 172.20.10.1` with Apple sharing
 
 No Apply action is required. **Refresh Live Status** only refreshes the display.
 
@@ -78,7 +78,9 @@ No Apply action is required. **Refresh Live Status** only refreshes the display.
 | Status | Meaning |
 | --- | --- |
 | Disabled | Apple's original tether route is untouched. |
-| Starting USB sharing | Enabling USB Ethernet and requesting Wi-Fi sharing. |
+| Waiting for trusted USB | Unlock your iPhone and trust the connected computer. |
+| Waiting for USB DHCP | Check that the computer's USB adapter is set to automatic addressing. |
+| USB startup failed | Copy Diagnostics before changing settings. |
 | Verifying Wi-Fi route | Corrected rules were submitted and are being read back. |
 | Active — Wi-Fi → USB | The live NAT rule was verified on Wi-Fi. |
 | Waiting for Wi-Fi | Join Wi-Fi before tethering. |
@@ -92,12 +94,19 @@ TetherMe or another tweak that modifies Personal Hotspot rules at the same time.
 
 ## How it works
 
-When there is no active hotspot bridge, beta 2 asks USBDeviceConfig to add
+When there is no active hotspot bridge, beta 3 asks USBDeviceConfig to add
 `AppleUSBEthernet`, identifies the corresponding driver interface, and requests
 a MobileInternetSharing service with the detected Wi-Fi interface as upstream.
 It registers its USB host and enables the driver's link. Turning the tweak off
 releases the beta's client, restores link state, and removes a USB function that
 the beta added. Each request has a timeout and startup retries are bounded.
+
+On an explicit sharing-start rejection, the beta checks for one trusted USB
+host, a Wi-Fi default route, no active cellular IPv4 and no existing sharing
+session. It serves a single USB-only IPv4 lease and temporarily enables
+system IPv4 forwarding after verifying the USB pass and Wi-Fi NAT rules.
+This path requires a trusted network and an IPv4 DNS server. Disable the
+tweak when finished. It is not a kill switch for cellular data.
 
 When Apple has already created cellular sharing rules, the daemon reads
 `internet-sharing/base_v4` and performs one replacement transaction:
@@ -109,7 +118,7 @@ When Apple has already created cellular sharing rules, the daemon reads
    routing table.
 4. The committed rules are read back and verified before the UI reports Active.
 
-Disabling the tweak restores the exact rule set captured before replacement.
+Disabling restores the saved rules only if the Wi-Fi route still matches.
 When the tether client disconnects, Apple removes its sharing rules normally.
 
 ## Building
@@ -125,18 +134,16 @@ export THEOS=/path/to/theos
 make clean package FINALPACKAGE=1
 ```
 
-The rootless package is written to `packages/`.
+The rootless package is written to `packages/`. On macOS run `sh tests/run.sh`
+for the offline USB, DHCP and PacketFilter regression tests.
 
 ## Troubleshooting
 
 - Confirm the iPhone is still joined to Wi-Fi.
-- Confirm normal USB cellular tethering works with the tweak disabled.
-- Toggle Personal Hotspot off and on, then reconnect USB.
-- Open **Settings > WiFi Tether 16 > Copy Diagnostics** and include the complete
-  output in an issue report. Beta 2 adds USB startup stages and replies,
-  interface counters, forwarding state, PF layout, and available crash summaries.
-- If networking behaves unexpectedly, disable the tweak; the original rule set
-  is restored immediately.
+- Check that you are running Beta 3 in Settings and the cable carries data.
+- Open **Settings > WiFi Tether 16 > Copy Diagnostics** while the failure
+  is visible. Review the output and include it in your report.
+- Turn the tweak off and disconnect USB if networking behaves unexpectedly.
 
 ## Contributing
 

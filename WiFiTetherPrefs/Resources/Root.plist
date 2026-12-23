@@ -10,7 +10,7 @@
             <key>label</key>
             <string>WI-FI USB TETHERING</string>
             <key>footerText</key>
-            <string>Beta 2 attempts USB sharing with Cellular Data off. Join Wi-Fi, connect and trust the computer over USB, then enable this switch. Apple’s Personal Hotspot switch can stay off. Copy Diagnostics after 30 seconds if startup fails.</string>
+            <string>Beta 3: Join Wi-Fi, turn Cellular Data off, and connect a trusted computer over USB. Turn this switch on. Personal Hotspot can stay greyed out. If iOS refuses sharing, the tweak can temporarily enable IPv4 forwarding and issue one USB lease. Turn it off after testing.</string>
         </dict>
         <dict>
             <key>cell</key>
@@ -20,7 +20,7 @@
             <key>default</key>
             <false/>
             <key>key</key>
-            <string>CompatibilityBeta2Enabled</string>
+            <string>CompatibilityBeta3Enabled</string>
             <key>get</key>
             <string>enabledValue:</string>
             <key>set</key>

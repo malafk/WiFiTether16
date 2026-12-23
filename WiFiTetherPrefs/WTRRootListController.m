@@ -19,6 +19,10 @@ static NSDictionary *WTLiveStatus(void) {
         return @{@"State": @"Monitor unavailable",
                  @"Message": @"No recent daemon status. Copy Diagnostics to include the last recorded state."};
     }
+    if (![status[@"DaemonVersion"] isEqualToString:WT_BETA_VERSION]) {
+        return @{@"State": @"Version mismatch",
+                 @"Message": @"The daemon and Settings versions differ. Reinstall the same package and reopen Settings."};
+    }
     return status;
 }
 
@@ -63,7 +67,7 @@ static NSDictionary *WTLiveStatus(void) {
     [self addSubview:subtitleLabel];
 
     UILabel *versionLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    versionLabel.text = @"0.2.4 Beta 2  •  Mal";
+    versionLabel.text = @"0.2.4 Beta 3  •  Mal";
     versionLabel.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
     versionLabel.textColor = [UIColor tertiaryLabelColor];
     versionLabel.textAlignment = NSTextAlignmentCenter;
@@ -319,7 +323,7 @@ static NSDictionary *WTLiveStatus(void) {
     }
     NSString *log = [NSString stringWithContentsOfFile:WT_BETA_LOG_PATH
                                             encoding:NSUTF8StringEncoding error:nil];
-    [lines addObject:@"\nRecent daemon events:"];
+    [lines addObject:@"\nRecent daemon events (may include previous installs; check version and PID):"];
     if (log.length) {
         NSArray<NSString *> *events = [log componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
         NSUInteger start = events.count > 240 ? events.count - 240 : 0;

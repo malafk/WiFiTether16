@@ -44,6 +44,14 @@ int main(void) {
         reply.returnCode = KERN_SUCCESS;
         reply.header.msgh_bits = MACH_MSGH_BITS_COMPLEX;
         Require(!WTValidUSBConfigurationReply(&reply, 30051), @"Reject unexpected descriptors.");
-        NSLog(@"Passed 14 USB request and reply checks.");
+        xpc_object_t refused = xpc_dictionary_create(NULL, NULL, 0);
+        xpc_dictionary_set_uint64(refused, "response", 2000);
+        Require(WTDirectCandidate(1001, refused), @"Issue #2 start rejection");
+        Require(!WTDirectCandidate(1000, refused), @"No fallback on registration failure");
+        Require(!WTDirectCandidate(1008, refused), @"No fallback after host registration");
+        Require(!WTDirectCandidate(1001, NULL), @"No fallback on timeout");
+        xpc_dictionary_set_uint64(refused, "response", 2001);
+        Require(!WTDirectCandidate(1001, refused), @"Never race an accepted service");
+        NSLog(@"Passed 19 USB request and reply checks.");
     }
 }

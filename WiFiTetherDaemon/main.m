@@ -18,28 +18,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-typedef void *PFUserRef;
-typedef void *PFRulesRef;
-
-#define WT_OPTIONAL __attribute__((weak_import))
-
-extern const char *kPFInternetSharing WT_OPTIONAL;
-extern const char *kPFBase_v4 WT_OPTIONAL;
-extern const char *kPFAction WT_OPTIONAL;
-extern const char *kPFInterface WT_OPTIONAL;
-extern const char *kPFRTableID WT_OPTIONAL;
-extern const char *kPFNATRDRAddress WT_OPTIONAL;
-extern const char *kPFSubDynInterface WT_OPTIONAL;
-
-extern PFUserRef PFUserCreate(const char *userName, const char *ruleSetName,
-                              dispatch_queue_t queue, void *callback) WT_OPTIONAL;
-extern xpc_object_t PFUserCopyRules_S(PFUserRef user) WT_OPTIONAL;
-extern PFRulesRef PFUserBeginRules(PFUserRef user) WT_OPTIONAL;
-extern bool PFUserAddRule(PFUserRef user, PFRulesRef rules, xpc_object_t rule) WT_OPTIONAL;
-extern void PFUserCommitRules(PFUserRef user, PFRulesRef rules,
-                              void *callback, void *context) WT_OPTIONAL;
-extern void PFUserClearRules(PFUserRef user, PFRulesRef rules) WT_OPTIONAL;
-extern void PFUserRelease(PFUserRef user, void *context) WT_OPTIONAL;
+#import "WTPacketFilter.h"
+#import "WTRulePolicy.h"
 
 static NSString *const WTInterceptPath = @"/var/mobile/Library/Preferences/com.mal.wifitether16.beta-intercept.plist";
 static const char *WTNotification = "com.mal.wifitether16/Reload";
@@ -181,6 +161,8 @@ static void WTLog(NSString *message) {
 @property(nonatomic) dispatch_source_t terminationSource;
 @property(nonatomic) BOOL stopped;
 @property(nonatomic) BOOL applied;
+@property(nonatomic, copy) NSString *appliedWiFi;
+@property(nonatomic, copy) NSString *appliedBridge;
 @property(nonatomic, strong) NSDate *lastAppliedAt;
 @property(nonatomic, copy) NSString *compatibilityError;
 @property(nonatomic) BOOL sampledBridge;
@@ -243,11 +225,18 @@ static NSDictionary<NSString *, WTInterface *> *WTInterfaces(void) {
 }
 
 static WTInterface *WTWiFiInterface(NSDictionary<NSString *, WTInterface *> *interfaces) {
-    for (WTInterface *interface in interfaces.allValues) {
-        if (interface.functionalType == IFRTYPE_FUNCTIONAL_WIFI_INFRA &&
-            (interface.flags & IFF_UP) && interface.address.length) return interface;
+    WTInterface *wifi = nil;
+    for (WTInterface *item in interfaces.allValues) {
+        // IPsec and peer-to-peer interfaces can inherit the Wi-Fi functional type.
+        if (!WTNumberedInterface(item.name.UTF8String, "en") ||
+            item.functionalType != IFRTYPE_FUNCTIONAL_WIFI_INFRA ||
+            (item.flags & (IFF_UP | IFF_RUNNING)) != (IFF_UP | IFF_RUNNING) ||
+            (item.flags & IFF_POINTOPOINT) || !item.address.length ||
+            [item.address hasPrefix:@"169.254."] || [item.address isEqual:@"0.0.0.0"]) continue;
+        if (wifi) return nil;
+        wifi = item;
     }
-    return nil;
+    return wifi;
 }
 
 static NSArray *WTInterfaceDiagnostics(NSDictionary<NSString *, WTInterface *> *interfaces) {
@@ -267,7 +256,7 @@ static NSArray *WTInterfaceDiagnostics(NSDictionary<NSString *, WTInterface *> *
 static NSDictionary *WTPackageDiagnostics(void) {
     NSMutableDictionary *versions = [NSMutableDictionary dictionary];
     NSArray *packages = @[@"com.mal.wifitether16", @"preferenceloader", @"ellekit",
-                           @"org.coolstar.sileo", @"xyz.willy.zebra", @"openssh"];
+                           @"org.coolstar.sileo", @"xyz.willy.zebra"];
     for (NSString *path in @[@"/var/jb/Library/dpkg/status", @"/var/jb/var/lib/dpkg/status"]) {
         NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
         if (!text.length) continue;
@@ -280,7 +269,7 @@ static NSDictionary *WTPackageDiagnostics(void) {
                 if ([line hasPrefix:@"Version: "]) version = [line substringFromIndex:9];
                 if ([line hasPrefix:@"Status: "]) status = [line substringFromIndex:8];
             }
-            if ([packages containsObject:package] && version && [status isEqualToString:@"install ok installed"]) {
+            if (package && [packages containsObject:package] && version && [status isEqualToString:@"install ok installed"]) {
                 versions[package] = version;
             }
         }
@@ -290,12 +279,9 @@ static NSDictionary *WTPackageDiagnostics(void) {
 }
 
 static WTInterface *WTHotspotInterface(NSDictionary<NSString *, WTInterface *> *interfaces) {
-    for (NSString *name in @[@"bridge100", @"bridge101", @"bridge0"]) {
-        WTInterface *interface = interfaces[name];
-        if (interface && [interface.address hasPrefix:@"172.20.10."]) return interface;
-    }
-    for (WTInterface *interface in interfaces.allValues) {
-        if ([interface.address hasPrefix:@"172.20.10."]) return interface;
+    for (WTInterface *item in interfaces.allValues) {
+        if (WTNumberedInterface(item.name.UTF8String, "bridge") && (item.flags & IFF_UP) &&
+            [item.address isEqualToString:@"172.20.10.1"]) return item;
     }
     return nil;
 }
@@ -329,7 +315,7 @@ static void WTWriteStatus(NSString *state, NSString *message, BOOL enabled,
     if (WTLatestDiagnostics) [status addEntriesFromDictionary:WTLatestDiagnostics];
     status[@"InstalledPackages"] = WTInstalledPackages ?: @{};
     status[@"SystemHotspotPreferences"] = WTHotspotPreferences();
-    status[@"ReportSchema"] = @2;
+    status[@"ReportSchema"] = @3;
     static NSTimeInterval crashScanAt;
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     if (!WTRecentCrashes || now >= crashScanAt) {
@@ -424,6 +410,7 @@ static void WTInspectRulesObject(xpc_object_t object, NSString *wifiName,
 }
 
 static NSString *WTInspectInternetSharingRules(dispatch_queue_t queue, NSString *wifiName,
+                                               NSString *bridge, BOOL *verified,
                                                BOOL *wifiNAT, BOOL *cellularNAT,
                                                NSString * __strong *routeInterface, size_t *ruleCount,
                                                NSMutableArray<NSString *> *shape) {
@@ -436,6 +423,7 @@ static NSString *WTInspectInternetSharingRules(dispatch_queue_t queue, NSString 
     xpc_object_t rules = PFUserCopyRules_S(user);
     BOOL readRules = rules != NULL;
     if (rules) {
+        *verified = WTVerifiedHotspot(rules, wifiName, bridge);
         WTInspectRulesObject(rules, wifiName, wifiNAT, cellularNAT,
                              routeInterface, ruleCount, shape);
         xpc_release(rules);
@@ -444,167 +432,18 @@ static NSString *WTInspectInternetSharingRules(dispatch_queue_t queue, NSString 
     return readRules ? nil : @"PacketFilter returned no internet-sharing/base_v4 rules.";
 }
 
-static BOOL WTAddRulesObject(PFUserRef user, PFRulesRef transaction, xpc_object_t object) {
-    if (!object) return NO;
-    xpc_type_t type = xpc_get_type(object);
-    if (type == XPC_TYPE_ARRAY) {
-        __block BOOL success = YES;
-        __block BOOL found = NO;
-        xpc_array_apply(object, ^bool(size_t index, xpc_object_t value) {
-            (void)index;
-            found = YES;
-            if (!WTAddRulesObject(user, transaction, value)) success = NO;
-            return success;
-        });
-        return found && success;
-    }
-    if (type != XPC_TYPE_DICTIONARY) return NO;
-    if (xpc_dictionary_get_value(object, kPFAction)) {
-        return PFUserAddRule(user, transaction, object);
-    }
-
-    __block BOOL success = YES;
-    __block BOOL found = NO;
-    xpc_dictionary_apply(object, ^bool(const char *key, xpc_object_t value) {
-        (void)key;
-        xpc_type_t valueType = xpc_get_type(value);
-        if (valueType == XPC_TYPE_ARRAY || valueType == XPC_TYPE_DICTIONARY) {
-            found = YES;
-            if (!WTAddRulesObject(user, transaction, value)) success = NO;
-        }
-        return success;
+static BOOL WTSubmitRules(PFUserRef user, PFRulesRef transaction,
+                          xpc_object_t rules, NSString *upstream) {
+    if (!rules || xpc_get_type(rules) != XPC_TYPE_ARRAY || !xpc_array_get_count(rules)) return NO;
+    return xpc_array_apply(rules, ^bool(size_t index, xpc_object_t original) {
+        (void)index;
+        if (!upstream) return PFUserAddRule(user, transaction, original);
+        xpc_object_t rule = WTCopyWiFiRule(original, upstream);
+        if (!rule) return false;
+        BOOL added = PFUserAddRule(user, transaction, rule);
+        xpc_release(rule);
+        return added;
     });
-    return found && success;
-}
-
-static BOOL WTRewriteAndAddRulesObject(PFUserRef user, PFRulesRef transaction,
-                                       xpc_object_t object, NSString *upstream,
-                                       NSUInteger *ruleCount) {
-    if (!object) return NO;
-    xpc_type_t type = xpc_get_type(object);
-    if (type == XPC_TYPE_ARRAY) {
-        __block BOOL success = YES;
-        __block BOOL found = NO;
-        xpc_array_apply(object, ^bool(size_t index, xpc_object_t value) {
-            (void)index;
-            found = YES;
-            if (!WTRewriteAndAddRulesObject(user, transaction, value, upstream, ruleCount)) {
-                success = NO;
-            }
-            return success;
-        });
-        return found && success;
-    }
-    if (type != XPC_TYPE_DICTIONARY) return NO;
-    if (!xpc_dictionary_get_value(object, kPFAction)) {
-        __block BOOL success = YES;
-        __block BOOL found = NO;
-        xpc_dictionary_apply(object, ^bool(const char *key, xpc_object_t value) {
-            (void)key;
-            xpc_type_t valueType = xpc_get_type(value);
-            if (valueType == XPC_TYPE_ARRAY || valueType == XPC_TYPE_DICTIONARY) {
-                found = YES;
-                if (!WTRewriteAndAddRulesObject(user, transaction, value, upstream, ruleCount)) {
-                    success = NO;
-                }
-            }
-            return success;
-        });
-        return found && success;
-    }
-
-    xpc_object_t rule = xpc_copy(object);
-    if (!rule) return NO;
-    const char *interfaceName = xpc_dictionary_get_string(rule, kPFInterface);
-    if (interfaceName && strncmp(interfaceName, "pdp_ip", 6) == 0) {
-        xpc_dictionary_set_string(rule, kPFInterface, upstream.UTF8String);
-    }
-    if (xpc_dictionary_get_value(rule, kPFRTableID)) {
-        xpc_dictionary_set_uint64(rule, kPFRTableID, 0);
-    }
-    if (xpc_dictionary_get_uint64(rule, kPFAction) == 4) {
-        xpc_object_t natAddress = xpc_dictionary_get_value(rule, kPFNATRDRAddress);
-        if (natAddress) {
-            xpc_object_t rewrittenAddress = xpc_copy(natAddress);
-            if (!rewrittenAddress) {
-                xpc_release(rule);
-                return NO;
-            }
-            NSString *dynamicInterface = [NSString stringWithFormat:@"%@:0", upstream];
-            xpc_dictionary_set_string(rewrittenAddress, kPFSubDynInterface,
-                                      dynamicInterface.UTF8String);
-            xpc_dictionary_set_value(rule, kPFNATRDRAddress, rewrittenAddress);
-            xpc_release(rewrittenAddress);
-        }
-    }
-
-    BOOL success = PFUserAddRule(user, transaction, rule);
-    xpc_release(rule);
-    if (success) (*ruleCount)++;
-    return success;
-}
-
-// The beta only modifies the cellular Personal Hotspot layout seen on iOS 16.
-// Report a mismatch before opening a transaction.
-static NSString *WTCheckCellularRules(xpc_object_t rules, NSString *bridge) {
-    if (xpc_get_type(rules) != XPC_TYPE_ARRAY) return @"Expected a flat rule array.";
-    __block NSUInteger natCount = 0;
-    __block BOOL bridgePass = NO;
-    __block NSString *problem = nil;
-    xpc_array_apply(rules, ^bool(size_t index, xpc_object_t rule) {
-        if (xpc_get_type(rule) != XPC_TYPE_DICTIONARY) {
-            problem = [NSString stringWithFormat:@"Rule %zu is not a dictionary.", index];
-            return false;
-        }
-        xpc_object_t actionValue = xpc_dictionary_get_value(rule, kPFAction);
-        const char *interface = xpc_dictionary_get_string(rule, kPFInterface);
-        if (!actionValue || xpc_get_type(actionValue) != XPC_TYPE_UINT64 || !interface) {
-            problem = [NSString stringWithFormat:@"Rule %zu has no recognized action or interface.", index];
-            return false;
-        }
-        uint64_t action = xpc_dictionary_get_uint64(rule, kPFAction);
-        BOOL onBridge = strcmp(interface, bridge.UTF8String) == 0;
-        BOOL onCellular = strncmp(interface, "pdp_ip", 6) == 0;
-        if ((!onBridge && !onCellular) ||
-            (action != 0 && action != 2 && action != 4 && action != 5 && action != 8)) {
-            problem = [NSString stringWithFormat:@"Rule %zu has an unexpected interface or action (%llu).",
-                       index, (unsigned long long)action];
-            return false;
-        }
-        xpc_object_t table = xpc_dictionary_get_value(rule, kPFRTableID);
-        if (table) {
-            uint64_t tableID = xpc_dictionary_get_uint64(rule, kPFRTableID);
-            if (!onBridge || action != 0 || xpc_get_type(table) != XPC_TYPE_UINT64 || tableID != 4) {
-                problem = [NSString stringWithFormat:@"Rule %zu has an unexpected routing table (id=%llu, action=%llu).",
-                           index, (unsigned long long)tableID, (unsigned long long)action];
-                return false;
-            }
-        }
-        if (onBridge && action == 0) bridgePass = YES;
-        if (action != 4) return true;
-
-        xpc_object_t nat = xpc_dictionary_get_value(rule, kPFNATRDRAddress);
-        const char *dynamicIF = nat && xpc_get_type(nat) == XPC_TYPE_DICTIONARY
-            ? xpc_dictionary_get_string(nat, kPFSubDynInterface) : NULL;
-        xpc_object_t from = xpc_dictionary_get_value(rule, "from");
-        const char *subnet = from && xpc_get_type(from) == XPC_TYPE_DICTIONARY
-            ? xpc_dictionary_get_string(from, "address-number") : NULL;
-        NSString *expectedIF = [NSString stringWithFormat:@"%s:0", interface];
-        if (!onCellular || !dynamicIF || strcmp(dynamicIF, expectedIF.UTF8String) != 0 ||
-            !subnet || strcmp(subnet, "172.20.10.0/28") != 0 ||
-            xpc_dictionary_get_uint64(rule, "family") != AF_INET) {
-            problem = [NSString stringWithFormat:@"Rule %zu has an unexpected IPv4 NAT address or source.", index];
-            return false;
-        }
-        natCount++;
-        return true;
-    });
-    if (problem) return problem;
-    if (natCount != 1 || !bridgePass) {
-        return [NSString stringWithFormat:@"Expected one cellular NAT and a bridge pass rule (NAT=%lu, pass=%d).",
-                (unsigned long)natCount, bridgePass];
-    }
-    return nil;
 }
 
 static BOOL WTRewriteInternetSharingRules(dispatch_queue_t queue, NSString *upstream,
@@ -639,8 +478,8 @@ static BOOL WTRewriteInternetSharingRules(dispatch_queue_t queue, NSString *upst
         return NO;
     }
 
-    NSUInteger count = 0;
-    if (!WTRewriteAndAddRulesObject(user, transaction, original, upstream, &count)) {
+    NSUInteger count = xpc_array_get_count(original);
+    if (!WTSubmitRules(user, transaction, original, upstream)) {
         PFUserClearRules(user, transaction);
         xpc_release(original);
         PFUserRelease(user, NULL);
@@ -657,16 +496,25 @@ static BOOL WTRewriteInternetSharingRules(dispatch_queue_t queue, NSString *upst
     return YES;
 }
 
-static BOOL WTRestoreInternetSharingRules(dispatch_queue_t queue, xpc_object_t originalRules) {
+static BOOL WTRestoreInternetSharingRules(dispatch_queue_t queue, xpc_object_t originalRules,
+                                         NSString *wifi, NSString *bridge) {
     if (!originalRules) return YES;
     PFUserRef user = PFUserCreate(kPFInternetSharing, kPFBase_v4, queue, NULL);
     if (!user) return NO;
+    xpc_object_t live = PFUserCopyRules_S(user);
+    BOOL ours = WTVerifiedHotspot(live, wifi, bridge);
+    if (live) xpc_release(live);
+    if (!ours) {
+        WTLog(@"Sharing route changed or disappeared. Skipping stale restoration.");
+        PFUserRelease(user, NULL);
+        return YES;
+    }
     PFRulesRef transaction = PFUserBeginRules(user);
     if (!transaction) {
         PFUserRelease(user, NULL);
         return NO;
     }
-    BOOL success = WTAddRulesObject(user, transaction, originalRules);
+    BOOL success = WTSubmitRules(user, transaction, originalRules, nil);
     if (success) PFUserCommitRules(user, transaction, NULL, NULL);
     else PFUserClearRules(user, transaction);
     PFUserRelease(user, NULL);
@@ -695,7 +543,7 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
 - (void)clearAppliedStateRestoring:(BOOL)restore {
     if (self.applied && restore && _originalRules) {
         WTLog(@"Submitting the saved Apple hotspot rules for restoration.");
-        if (!WTRestoreInternetSharingRules(self.queue, _originalRules)) {
+        if (!WTRestoreInternetSharingRules(self.queue, _originalRules, self.appliedWiFi, self.appliedBridge)) {
             WTLog(@"Restoration failed. Restart Personal Hotspot to restore its rules.");
         }
     }
@@ -704,6 +552,8 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
         _originalRules = NULL;
     }
     self.applied = NO;
+    self.appliedWiFi = nil;
+    self.appliedBridge = nil;
     self.lastAppliedAt = nil;
 }
 
@@ -713,15 +563,8 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
     NSDictionary *interfaces = WTInterfaces();
     WTInterface *upstream = WTWiFiInterface(interfaces);
     WTInterface *downstream = WTHotspotInterface(interfaces);
-    WTLatestDiagnostics = @{@"Interfaces": WTInterfaceDiagnostics(interfaces),
-                            @"USBStartup": self.usbSharing.diagnostics};
-    static NSTimeInterval lastSnapshot;
-    if (enabled && NSProcessInfo.processInfo.systemUptime - lastSnapshot >= 10) {
-        NSData *data = [NSJSONSerialization dataWithJSONObject:WTLatestDiagnostics[@"Interfaces"] options:0 error:nil];
-        NSString *snapshot = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"unavailable";
-        WTLog([@"Interface snapshot " stringByAppendingString:snapshot]);
-        lastSnapshot = NSProcessInfo.processInfo.systemUptime;
-    }
+    NSArray *rows = WTInterfaceDiagnostics(interfaces);
+    WTLatestDiagnostics = @{@"Interfaces": rows};
 
     if (self.compatibilityError) {
         WTWriteStatus(@"Unsupported setup", self.compatibilityError, enabled,
@@ -735,8 +578,7 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
     if (!enabled) {
         [self clearAppliedStateRestoring:(downstream != nil)];
         [self.usbSharing stop];
-        WTLatestDiagnostics = @{@"Interfaces": WTInterfaceDiagnostics(interfaces),
-                                @"USBStartup": self.usbSharing.diagnostics};
+        WTLatestDiagnostics = @{@"Interfaces": rows, @"USBStartup": self.usbSharing.diagnostics};
         WTWriteStatus(@"Disabled", @"Enable the switch before connecting the USB tether client.",
                       NO, upstream, downstream, nil, nil);
         return;
@@ -746,7 +588,7 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
         [self.usbSharing stop];
         NSString *names = [[interfaces.allKeys sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@", "];
         WTWriteStatus(@"Waiting for Wi-Fi",
-                      [NSString stringWithFormat:@"No IPv4 Wi-Fi interface detected. Disconnect USB to avoid cellular fallback. IPv4 interfaces: %@.",
+                      [NSString stringWithFormat:@"No unique IPv4 Wi-Fi uplink. Disconnect USB to avoid cellular fallback. Interfaces: %@.",
                        names.length ? names : @"none"],
                       YES, nil, downstream, nil, nil);
         return;
@@ -756,17 +598,20 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
         [self clearAppliedStateRestoring:NO];
     }
     [self.usbSharing updateWithWiFi:upstream.name bridgePresent:(downstream != nil)];
-    WTLatestDiagnostics = @{@"Interfaces": WTInterfaceDiagnostics(interfaces),
-                            @"USBStartup": self.usbSharing.diagnostics};
+    NSDictionary *usb = self.usbSharing.diagnostics;
+    WTLatestDiagnostics = @{@"Interfaces": rows, @"USBStartup": usb};
     if (!downstream) {
-        NSString *names = [[interfaces.allKeys sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@", "];
-        NSDictionary *usb = self.usbSharing.diagnostics;
-        BOOL startupFailed = [usb[@"USBStartupStage"] isEqualToString:@"Startup failed"];
-        WTWriteStatus(startupFailed ? @"USB startup failed" : @"Starting USB sharing",
-                      [NSString stringWithFormat:@"%@. %@ Interfaces: %@.",
-                       usb[@"USBStartupStage"], usb[@"USBStartupError"],
-                       names.length ? names : @"none"],
-                      YES, upstream, nil, nil, nil);
+        WTInterface *direct = interfaces[self.usbSharing.directInterface ?: @""];
+        if (direct && self.usbSharing.directActive) {
+            WTWriteStatus(@"Active — Wi-Fi → USB",
+                          @"Direct USB: DHCP lease issued, forwarding enabled and Wi-Fi NAT verified.",
+                          YES, upstream, direct, @2, upstream.name);
+            return;
+        }
+        BOOL failed = [usb[@"USBStartupStage"] isEqual:@"Startup failed"];
+        WTWriteStatus(failed ? @"USB startup failed" : usb[@"USBStartupStage"],
+                      failed ? usb[@"USBStartupError"] : @"Keep Wi-Fi on and the trusted computer connected over USB.",
+                      YES, upstream, direct, nil, nil);
         return;
     }
     if (!self.sampledBridge) {
@@ -775,13 +620,14 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
         self.sampledBridge = YES;
     }
 
+    BOOL verified = NO;
     BOOL wifiNAT = NO;
     BOOL cellularNAT = NO;
     NSString *routeInterface = nil;
     size_t ruleCount = 0;
     NSMutableArray<NSString *> *shape = [NSMutableArray array];
     NSString *inspectError = WTInspectInternetSharingRules(
-        self.queue, upstream.name, &wifiNAT, &cellularNAT, &routeInterface, &ruleCount, shape);
+        self.queue, upstream.name, downstream.name, &verified, &wifiNAT, &cellularNAT, &routeInterface, &ruleCount, shape);
     NSMutableDictionary *diagnostics = [WTLatestDiagnostics mutableCopy];
     diagnostics[@"PFRuleSummary"] = [shape componentsJoinedByString:@", "];
     diagnostics[@"PFReadError"] = inspectError ?: @"none";
@@ -795,11 +641,9 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
     }
 
     if (wifiNAT && !cellularNAT) {
-        NSString *defaultPass = [NSString stringWithFormat:@"0/%@/-", downstream.name];
-        NSString *mainTablePass = [NSString stringWithFormat:@"0/%@/0", downstream.name];
-        if (![shape containsObject:defaultPass] && ![shape containsObject:mainTablePass]) {
+        if (!verified) {
             WTWriteStatus(@"Routing error",
-                          @"Wi-Fi NAT exists but the bridge pass rule does not use the main routing table. Copy Diagnostics.",
+                          @"Could not verify a single Wi-Fi NAT for this hotspot and a main-table bridge pass. Copy Diagnostics.",
                           YES, upstream, downstream, @(ruleCount), routeInterface);
             return;
         }
@@ -848,6 +692,8 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
         }
         _originalRules = originalRules;
         self.applied = YES;
+        self.appliedWiFi = upstream.name;
+        self.appliedBridge = downstream.name;
         self.lastAppliedAt = [NSDate date];
         NSString *summary = [NSString stringWithFormat:@"Wi-Fi %@ route submitted", upstream.name];
         WTRecordRouteChange(summary, upstream.name);
@@ -883,6 +729,7 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
                 stringByAppendingString:[missing componentsJoinedByString:@", "]];
         } else {
             WTLog(@"Required PacketFilter symbols are available.");
+            [self.usbSharing recoverIfNeeded];
         }
     }
     WTWriteStatus(@"Starting", @"Checking the live iOS sharing route…", WTEnabled(),

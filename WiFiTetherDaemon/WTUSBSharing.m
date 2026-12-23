@@ -1,4 +1,5 @@
 #import "WTUSBSharing.h"
+#import "WTDirectUSB.h"
 #import "XPCMinimal.h"
 #import "WTUSBProtocol.h"
 #import <IOKit/IOKitLib.h>
@@ -10,6 +11,23 @@
 #include <string.h>
 
 extern kern_return_t bootstrap_look_up(mach_port_t, const char *, mach_port_t *);
+extern Boolean lockdown_is_host_trusted(CFStringRef, CFDictionaryRef, CFErrorRef *)
+    __attribute__((weak_import));
+
+static BOOL WTTrustedComputer(void) {
+    if (!lockdown_is_host_trusted) return NO;
+    CFErrorRef error = NULL;
+    Boolean trusted = lockdown_is_host_trusted(CFSTR("com.mal.wifitether16"), NULL, &error);
+    if (error) { CFRelease(error); return NO; }
+    return trusted != 0;
+}
+
+static NSNumber *WTHostAttached(io_registry_entry_t driver) {
+    if (!driver) return nil;
+    id value = CFBridgingRelease(IORegistryEntrySearchCFProperty(driver, kIOServicePlane,
+        CFSTR("HostAttached"), kCFAllocatorDefault, kIORegistryIterateRecursively | kIORegistryIterateParents));
+    return [value isKindOfClass:NSNumber.class] ? value : nil;
+}
 
 // Apple USBEthernetSharing's device configuration MIG protocol.
 // The reply has a MIG return code and a separate boolean success result.
@@ -78,7 +96,7 @@ static NSString *WTConfigureUSBEthernet(BOOL add) {
     return error;
 }
 
-static NSArray<NSString *> *WTUSBInterfaces(void) {
+static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
     io_iterator_t iterator = IO_OBJECT_NULL;
     if (IOServiceGetMatchingServices(0, IOServiceMatching("IOEthernetInterface"), &iterator)) return @[];
     NSMutableArray *names = [NSMutableArray array];
@@ -90,7 +108,10 @@ static NSArray<NSString *> *WTUSBInterfaces(void) {
                 id name = CFBridgingRelease(IORegistryEntryCreateCFProperty(
                     interface, CFSTR("BSD Name"), kCFAllocatorDefault, 0));
                 if ([name isKindOfClass:[NSString class]] && [name length] &&
-                    if_nametoindex([name UTF8String])) [names addObject:name];
+                    if_nametoindex([name UTF8String])) {
+                    [names addObject:name];
+                    if (attached) *attached = WTHostAttached(parent);
+                }
             }
             IOObjectRelease(parent);
         }
@@ -118,6 +139,11 @@ static NSArray<NSString *> *WTUSBInterfaces(void) {
 @property(nonatomic) NSUInteger request;
 @property(nonatomic) NSUInteger attempts;
 @property(nonatomic) BOOL pending;
+@property(nonatomic) BOOL directRequested;
+@property(nonatomic, strong) NSNumber *hostAttached;
+@property(nonatomic, strong) NSNumber *hostTrusted;
+@property(nonatomic, strong) WTDirectUSB *direct;
+@property(nonatomic, copy) NSDictionary *lastDirect;
 @property(nonatomic) BOOL gadgetAdded;
 @property(nonatomic) BOOL ownsSession;
 @property(nonatomic) BOOL hostAdded;
@@ -138,16 +164,29 @@ static NSArray<NSString *> *WTUSBInterfaces(void) {
     return self;
 }
 
+- (WTDirectUSB *)newDirect {
+    return [[WTDirectUSB alloc] initWithQueue:self.queue logger:self.logger];
+}
+
+- (void)recoverIfNeeded { [[self newDirect] recoverIfNeeded]; }
+- (BOOL)directActive { return self.direct.active; }
+- (NSString *)directInterface { return self.direct ? self.usb : nil; }
+
 - (NSDictionary *)diagnostics {
     return @{@"USBStartupStage": self.stage ?: @"Idle",
              @"USBStartupAttempts": @(self.attempts),
+             @"DirectUSB": self.direct.diagnostics ?: self.lastDirect ?: @{},
+             @"Path": self.direct ? @"Direct USB" : self.directRequested ? @"Direct USB pending" :
+                     _connection ? @"Apple sharing client" : @"No owned service",
              @"USBStartupInterface": self.usb ?: @"none",
              @"USBStartupReply": self.lastReply ?: @"none",
              @"USBStartupError": self.lastError ?: @"none",
              @"USBStartupOwnsSession": @(self.ownsSession),
              @"USBStartupGadgetAdded": @(self.gadgetAdded),
              @"USBStartupHostAdded": @(self.hostAdded),
-             @"USBStartupCandidates": [WTUSBInterfaces() componentsJoinedByString:@", "]};
+             @"HostAttached": self.hostAttached ?: @"unknown",
+             @"HostTrusted": self.hostTrusted ?: @"not checked",
+             @"USBStartupCandidates": [WTUSBInterfaces(NULL) componentsJoinedByString:@", "]};
 }
 
 - (NSString *)replySummary:(xpc_object_t)object {
@@ -175,6 +214,12 @@ static NSArray<NSString *> *WTUSBInterfaces(void) {
 }
 
 - (void)closeConnection {
+    self.directRequested = NO;
+    if (self.direct) {
+        self.lastDirect = self.direct.diagnostics;
+        [self.direct stop];
+        self.direct = nil;
+    }
     self.generation++;
     self.pending = NO;
     self.ownsSession = NO;
@@ -266,6 +311,13 @@ static NSArray<NSString *> *WTUSBInterfaces(void) {
         strongSelf.lastReply = [strongSelf replySummary:reply];
         strongSelf.logger([NSString stringWithFormat:@"MIS reply %llu %@",
                            (unsigned long long)command, strongSelf.lastReply]);
+        if (WTDirectCandidate(command, reply)) {
+            [strongSelf closeConnection];
+            strongSelf.stage = @"Preparing direct USB";
+            strongSelf.directRequested = YES;
+            strongSelf.logger(@"MIS declined Wi-Fi sharing. Checking direct USB on the next interface sample.");
+            return;
+        }
         if (xpc_get_type(reply) != XPC_TYPE_DICTIONARY ||
             xpc_dictionary_get_uint64(reply, "response") != 2001) {
             [strongSelf fail:[NSString stringWithFormat:@"MIS %llu rejected: %@",
@@ -368,7 +420,39 @@ static NSArray<NSString *> *WTUSBInterfaces(void) {
     if (self.wifi && ![self.wifi isEqualToString:wifi]) [self stop];
     self.wifi = wifi;
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-    if (self.ownsSession && bridgePresent) {
+    if (self.directRequested || self.direct) {
+        if (bridgePresent) {
+            [self closeConnection];
+            self.stage = @"Using Apple hotspot";
+            return;
+        }
+        NSNumber *attached = nil;
+        NSArray *candidates = WTUSBInterfaces(&attached);
+        self.hostAttached = attached;
+        self.hostTrusted = @(WTTrustedComputer());
+        if (candidates.count != 1 || ![candidates.firstObject isEqual:self.usb]) {
+            [self stop];
+            return;
+        }
+        if (!self.hostTrusted.boolValue || (attached && !attached.boolValue)) {
+            if (self.direct) [self stop];
+            self.stage = @"Waiting for trusted USB";
+            return;
+        }
+        NSString *error = nil;
+        if (self.directRequested) {
+            self.directRequested = NO;
+            self.direct = [self newDirect];
+            error = [self.direct startOnUSB:self.usb wifi:wifi];
+            if (!error && ![self enableUSBLink]) error = @"Could not enable the USB Ethernet link.";
+        } else {
+            error = [self.direct poll];
+        }
+        if (error) [self fail:error];
+        else self.stage = self.direct.stage;
+        return;
+    }
+    if (self.ownsSession && self.hostAdded && bridgePresent) {
         self.stage = @"Wi-Fi USB service running";
         return;
     }
@@ -377,13 +461,19 @@ static NSArray<NSString *> *WTUSBInterfaces(void) {
         if (now - self.startedAt > 20) [self fail:@"Service accepted but bridge/NAT did not become ready within 20 seconds."];
         return;
     }
-    if (bridgePresent || now < self.retryAt || self.attempts >= 3) return;
-    NSArray *names = WTUSBInterfaces();
-    if (!names.count) {
+    if (bridgePresent) {
+        self.stage = @"Using Apple hotspot";
+        return;
+    }
+    if (now < self.retryAt || self.attempts >= 3) return;
+    NSNumber *attached = nil;
+    NSArray *names = WTUSBInterfaces(&attached);
+    self.hostAttached = attached;
+    if (!names.count || (attached && !attached.boolValue && names.count == 1)) {
         if (self.gadgetAdded) {
             self.stage = self.lastError ? @"Startup failed" : @"Waiting for USB Ethernet interface";
             if (now - self.startedAt > 20 && !self.lastError) {
-                self.lastError = @"USB Ethernet function was accepted, but no Apple USB interface appeared within 20 seconds.";
+                self.lastError = @"No attached USB computer detected within 20 seconds. Unlock, reconnect and trust the computer.";
                 self.stage = @"Startup failed";
                 self.logger(self.lastError);
             }
@@ -424,5 +514,10 @@ static NSArray<NSString *> *WTUSBInterfaces(void) {
     self.retryAt = 0;
     self.attempts = 0;
     self.stage = @"Idle";
+    self.lastError = nil;
+    self.lastReply = nil;
+    self.lastDirect = nil;
+    self.hostAttached = nil;
+    self.hostTrusted = nil;
 }
 @end

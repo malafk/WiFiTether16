@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.4 Beta 3
+
+- Preserves the extra interface-free pass rule in the iOS 17.0.3 layout from #2.
+- Tries direct USB IPv4 sharing after an explicit service-start refusal.
+- Requires a trusted computer for direct mode, scopes DHCP to USB and checks
+  the route before enabling forwarding. Direct mode is hardware-unverified.
+- Rejects tunnel interfaces as Wi-Fi and avoids stale route restoration.
+- Reports version mismatches, host attachment, trust and DHCP progress.
+- Adds offline tests for rule rewriting, USB startup and DHCP. The new switch starts off.
+
 ## 0.2.4 Beta 2
 
 - Adds experimental USB-sharing startup with Cellular Data disabled.
