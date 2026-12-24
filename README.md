@@ -1,6 +1,6 @@
 # WiFi Tether 16
 
-**Compatibility Beta 4** targets rootless iOS 15–17 for volunteer testing.
+**Compatibility Beta 5** targets rootless iOS 15–17 for volunteer testing.
 The beta and its iOS 15 and 17 ports are unverified on hardware. See the
 [tester guide](BETA-TESTING.md) for setup and crash reporting.
 
@@ -42,15 +42,16 @@ success on iOS 16.7.16 with Dopamine. That testing applies to those earlier
 builds. The beta checks for the required PacketFilter symbols and skips the
 rewrite when it finds an unfamiliar cellular rule layout.
 
-Beta 4 fixes a USB startup crash reported on iOS 17.0.3 in [issue #2](https://github.com/malafk/WiFiTether16/issues/2).
-If the daemon exits during a USB configuration request, the beta pauses
-that request instead of repeating it on every restart.
-If iOS declines to start sharing with Cellular Data off, it can try a direct
-USB link. This experimental path still needs hardware testing.
+In [issue #2](https://github.com/malafk/WiFiTether16/issues/2#issuecomment-8022969851),
+Windows detected the USB adapter but reported it as unplugged. The tweak
+had not confirmed trust, so it had not activated the link. Beta 5 checks
+the attached computer's live trust status with iOS before starting direct
+USB. It never treats a cable connection as consent. This path still needs
+hardware testing with Cellular Data off.
 
 ## Installation
 
-1. Get the compatibility beta `.deb` from the [prerelease](https://github.com/malafk/WiFiTether16/releases/tag/v0.2.4-beta4).
+1. Get the compatibility beta `.deb` from the [prerelease](https://github.com/malafk/WiFiTether16/releases/tag/v0.2.4-beta5).
 2. Open it in Sileo or Zebra and install it.
 3. Reopen **Settings > WiFi Tether 16**.
 
@@ -62,7 +63,8 @@ off-by-default switch. See [how to run and report a beta test](BETA-TESTING.md).
 1. Join the desired Wi-Fi network on the iPhone.
 2. Open **Settings > WiFi Tether 16**.
 3. Turn **Cellular Data off** and leave Personal Hotspot off, even if greyed out.
-4. Connect and trust the computer over USB.
+4. Unlock and connect the iPhone. On Windows, check that iTunes or Apple Devices
+   sees the phone. On Mac, use Finder. Approve **Trust** if prompted.
 5. Enable **Route Hotspot Through Wi-Fi** in the tweak.
 6. Wait up to 30 seconds for **Active — Wi-Fi → USB**, then test real traffic.
 
@@ -80,7 +82,10 @@ No Apply action is required. **Refresh Live Status** only refreshes the display.
 | Status | Meaning |
 | --- | --- |
 | Disabled | Apple's original tether route is untouched. |
-| Waiting for trusted USB | Unlock your iPhone and trust the connected computer. |
+| Waiting for USB | Unlock the phone and reconnect your data cable. |
+| Waiting for trust | Select the phone in iTunes, Apple Devices or Finder. Approve Trust if prompted. |
+| Confirming USB trust | Keep the cable attached for a second check of the same interface. |
+| Trust check failed | iOS could not verify trust. Copy Diagnostics while still connected. |
 | Waiting for USB DHCP | Check that the computer's USB adapter is set to automatic addressing. |
 | USB startup failed | Copy Diagnostics first. If USB requests are paused, switch off, wait for Disabled, then switch on to retry. |
 | Verifying Wi-Fi route | Corrected rules were submitted and are being read back. |
@@ -138,14 +143,15 @@ make clean package FINALPACKAGE=1
 ```
 
 The rootless package is written to `packages/`. On macOS run `sh tests/run.sh`
-for local Mach request/reply tests, process interruption and restart checks,
+for simulated USB trust and revocation checks, local Mach request/reply tests,
+process interruption and restart checks,
 and offline USB, DHCP and PacketFilter regression tests. None of these tests
 contact the system USB service or change network settings.
 
 ## Troubleshooting
 
 - Confirm the iPhone is still joined to Wi-Fi.
-- Check that you are running Beta 4 in Settings and the cable carries data.
+- Check that you are running Beta 5 in Settings and the cable carries data.
 - Open **Settings > WiFi Tether 16 > Copy Diagnostics** while the failure
   is visible. Review the output and include it in your report.
 - Turn the tweak off and disconnect USB if networking behaves unexpectedly.

@@ -1,5 +1,6 @@
 #import "WTRRootListController.h"
 #import "../WTCompatibility.h"
+#import "WTDiagnosticExport.h"
 
 #import <CoreFoundation/CoreFoundation.h>
 #import <Preferences/PSSpecifier.h>
@@ -67,7 +68,7 @@ static NSDictionary *WTLiveStatus(void) {
     [self addSubview:subtitleLabel];
 
     UILabel *versionLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    versionLabel.text = @"0.2.4 Beta 4  •  Mal";
+    versionLabel.text = @"0.2.4 Beta 5  •  Mal";
     versionLabel.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
     versionLabel.textColor = [UIColor tertiaryLabelColor];
     versionLabel.textAlignment = NSTextAlignmentCenter;
@@ -317,19 +318,25 @@ static NSDictionary *WTLiveStatus(void) {
                                    WTSystemString("kern.osversion")],
         [NSString stringWithFormat:@"Captured: %@", [NSDate date]], nil];
     if (!status.count) [lines addObject:@"Daemon status is unavailable."];
+    if (status.count && ![status[@"DaemonVersion"] isEqual:WT_BETA_VERSION])
+        [lines addObject:@"WARNING: the snapshot is from a different daemon version."];
+    NSDictionary *trust = status[@"USBStartup"][@"USBTrust"];
+    if (trust.count) [lines addObject:[NSString stringWithFormat:@"Trust: %@ (%@), live=%@ pairing=%@ error=%@",
+        trust[@"Stage"], trust[@"Reason"], trust[@"LiveTrust"] ?: @"unknown",
+        trust[@"PairingQuery"] ?: @"unknown", trust[@"PairingError"] ?: @"none"]];
     for (NSString *key in keys) {
         id value = status[key];
+        if ([key isEqual:@"RecentCrashSummaries"]) value = WTExportCrashes(value);
         if (value) [lines addObject:[NSString stringWithFormat:@"%@: %@", key, value]];
     }
     NSString *log = [NSString stringWithContentsOfFile:WT_BETA_LOG_PATH
                                             encoding:NSUTF8StringEncoding error:nil];
-    [lines addObject:@"\nRecent daemon events (may include previous installs; check version and PID):"];
-    if (log.length) {
-        NSArray<NSString *> *events = [log componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
-        NSUInteger start = events.count > 240 ? events.count - 240 : 0;
-        [lines addObjectsFromArray:[events subarrayWithRange:NSMakeRange(start, events.count - start)]];
+    [lines addObject:@"\nRecent daemon events (check daemon version and PID):"];
+    NSArray *events = WTRecentEvents(log, WT_BETA_VERSION);
+    if (events.count) {
+        [lines addObjectsFromArray:events];
     } else {
-        [lines addObject:@"No daemon events available. Attach a wifitether16d crash report if present."];
+        [lines addObject:@"No current daemon events available. Attach a wifitether16d crash report if present."];
     }
     [UIPasteboard generalPasteboard].string = [lines componentsJoinedByString:@"\n"];
 

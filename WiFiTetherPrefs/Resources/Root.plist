@@ -10,7 +10,7 @@
             <key>label</key>
             <string>WI-FI USB TETHERING</string>
             <key>footerText</key>
-            <string>Beta 4: Join Wi-Fi, turn Cellular Data off, and connect a trusted computer over USB. Turn this switch on. Personal Hotspot can stay greyed out. If iOS refuses sharing, the tweak can temporarily enable IPv4 forwarding and issue one USB lease. Turn it off after testing.</string>
+            <string>Beta 5: Join Wi-Fi, turn Cellular Data off and unlock your phone. Connect over USB, open iTunes on Windows or Finder on Mac and approve Trust if asked. Then turn this switch on. Personal Hotspot can stay greyed out. If iOS refuses sharing, the tweak can temporarily enable IPv4 forwarding and issue one USB lease. Turn it off after testing.</string>
         </dict>
         <dict>
             <key>cell</key>
@@ -20,7 +20,7 @@
             <key>default</key>
             <false/>
             <key>key</key>
-            <string>CompatibilityBeta4Enabled</string>
+            <string>CompatibilityBeta5Enabled</string>
             <key>get</key>
             <string>enabledValue:</string>
             <key>set</key>

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.4 Beta 5
+
+- Checks the attached host's live iOS trust status and uses the standard
+  pairing query when needed. Requires two confirmations on the same USB
+  interface before enabling direct mode. Stops it on trust loss or timeout.
+- Distinguishes an unattached host, pending approval and query failures.
+  The new switch starts off. Pair the computer before enabling it.
+- Adds redacted trust diagnostics, USB link readback and DHCP receive counts.
+  Keeps current-build events and shortens unrelated old daemon crash reports.
+- Adds simulated tests for the #2 trust failure, delayed replies, reconnects,
+  revocation, unavailable APIs and diagnostic filtering. End-to-end sharing
+  with Cellular Data off still needs device testing.
+
 ## 0.2.4 Beta 4
 
 - Uses the system MIG reply port for USB Ethernet setup and teardown. Beta 3

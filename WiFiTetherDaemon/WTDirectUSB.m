@@ -68,6 +68,7 @@ static BOOL WTPrimaryWiFi(uint32_t address) {
     NSTimeInterval _deadline;
     BOOL _raised, _addressed, _submitted, _forwarding, _leased, _journalWritten;
     NSUInteger _offers, _acks, _naks;
+    NSUInteger _received, _offInterface, _invalid, _ignored;
 }
 @property(nonatomic) dispatch_queue_t queue;
 @property(nonatomic, copy) void (^logger)(NSString *);
@@ -93,6 +94,8 @@ static BOOL WTPrimaryWiFi(uint32_t address) {
 - (NSDictionary *)diagnostics {
     return @{@"Stage": self.stage ?: @"Idle", @"AddressAdded": @(_addressed),
              @"PFSubmitted": @(_submitted), @"ForwardingEnabled": @(_forwarding),
+             @"DHCPReceived": @(_received), @"DHCPInvalidEnvelope": @(_invalid),
+             @"DHCPOtherInterface": @(_offInterface), @"DHCPNoReplyNeeded": @(_ignored),
              @"DHCPOffers": @(_offers), @"DHCPACKs": @(_acks), @"DHCPNAKs": @(_naks),
              @"SocketError": self.socketError ?: @"none"};
 }
@@ -218,7 +221,11 @@ static BOOL WTPrimaryWiFi(uint32_t address) {
         if (errno != EAGAIN && errno != EINTR) self.socketError = WTFailure(@"DHCP receive");
         return;
     }
-    if ((msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC)) || source.sin_port != htons(68)) return;
+    _received++;
+    if ((msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC)) || source.sin_port != htons(68)) {
+        _invalid++;
+        return;
+    }
     BOOL onUSB = NO;
     for (struct cmsghdr *c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
         if (c->cmsg_level == IPPROTO_IP && c->cmsg_type == IP_RECVIF &&
@@ -226,9 +233,12 @@ static BOOL WTPrimaryWiFi(uint32_t address) {
             onUSB = ((struct sockaddr_dl *)CMSG_DATA(c))->sdl_index == _index;
         }
     }
-    if (!onUSB || if_nametoindex(self.usb.UTF8String) != _index) return;
+    if (!onUSB || if_nametoindex(self.usb.UTF8String) != _index) {
+        _offInterface++;
+        return;
+    }
     uint8_t type = WTLeaseReply(bytes, (size_t)n, _dns, reply);
-    if (!type) return;
+    if (!type) { _ignored++; return; }
     struct sockaddr_in dest = WTEndpoint(INADDR_BROADCAST, 68);
     if (type == WTAck && source.sin_addr.s_addr == inet_addr(WT_USB_CLIENT))
         dest.sin_addr = source.sin_addr;
@@ -318,7 +328,12 @@ static BOOL WTPrimaryWiFi(uint32_t address) {
     NSString *problem = [self preflight];
     if (problem) return problem;
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-    if (now >= _deadline) return _leased ? @"USB lease expired." : @"No USB DHCP request within 30 seconds.";
+    if (now >= _deadline) {
+        if (_leased) return @"USB lease expired.";
+        if (_offers) return @"USB DHCP offer sent but no lease was accepted within 30 seconds.";
+        if (_received) return @"USB DHCP received packets but no usable lease request. Copy Diagnostics.";
+        return @"No USB DHCP packets within 30 seconds. Check the adapter is set to automatic IPv4.";
+    }
     if (!_leased) return nil;
     if (!_submitted) {
         self.stage = @"Verifying direct Wi-Fi route";

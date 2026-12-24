@@ -343,7 +343,7 @@ static void WTWriteStatus(NSString *state, NSString *message, BOOL enabled,
     if (WTLatestDiagnostics) [status addEntriesFromDictionary:WTLatestDiagnostics];
     status[@"InstalledPackages"] = WTInstalledPackages ?: @{};
     status[@"SystemHotspotPreferences"] = WTHotspotPreferences();
-    status[@"ReportSchema"] = @4;
+    status[@"ReportSchema"] = @5;
     static NSTimeInterval crashScanAt;
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     if (!WTRecentCrashes || now >= crashScanAt) {
@@ -639,8 +639,9 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
             return;
         }
         BOOL failed = [usb[@"USBStartupStage"] isEqual:@"Startup failed"];
+        NSString *hint = usb[@"USBTrustHint"];
         WTWriteStatus(failed ? @"USB startup failed" : usb[@"USBStartupStage"],
-                      failed ? usb[@"USBStartupError"] : @"Keep Wi-Fi on and the trusted computer connected over USB.",
+                      failed ? usb[@"USBStartupError"] : (hint.length ? hint : @"Keep Wi-Fi on and the trusted computer connected over USB."),
                       YES, upstream, direct, nil, nil);
         return;
     }

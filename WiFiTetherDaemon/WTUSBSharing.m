@@ -3,6 +3,7 @@
 #import "XPCMinimal.h"
 #import "WTUSBProtocol.h"
 #import "WTUSBRequestGuard.h"
+#import "WTUSBTrust.h"
 #import <IOKit/IOKitLib.h>
 
 #include <mach/mach.h>
@@ -11,16 +12,6 @@
 #include <string.h>
 
 extern kern_return_t bootstrap_look_up(mach_port_t, const char *, mach_port_t *);
-extern Boolean lockdown_is_host_trusted(CFStringRef, CFDictionaryRef, CFErrorRef *)
-    __attribute__((weak_import));
-
-static BOOL WTTrustedComputer(void) {
-    if (!lockdown_is_host_trusted) return NO;
-    CFErrorRef error = NULL;
-    Boolean trusted = lockdown_is_host_trusted(CFSTR("com.mal.wifitether16"), NULL, &error);
-    if (error) { CFRelease(error); return NO; }
-    return trusted != 0;
-}
 
 static NSNumber *WTHostAttached(io_registry_entry_t driver) {
     if (!driver) return nil;
@@ -29,7 +20,7 @@ static NSNumber *WTHostAttached(io_registry_entry_t driver) {
     return [value isKindOfClass:NSNumber.class] ? value : nil;
 }
 
-static const char *const WTRequestMarker = "/var/run/com.mal.wifitether16.beta4-usb-request";
+static const char *const WTRequestMarker = "/var/run/com.mal.wifitether16.beta5-usb-request";
 
 // Apple USBEthernetSharing's device configuration MIG protocol.
 // The reply has a MIG return code and a separate boolean success result.
@@ -93,6 +84,10 @@ static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
 @property(nonatomic) BOOL directRequested;
 @property(nonatomic, strong) NSNumber *hostAttached;
 @property(nonatomic, strong) NSNumber *hostTrusted;
+@property(nonatomic, strong) WTTrustProbe *trustProbe;
+@property(nonatomic, strong) WTTrustGate *trustGate;
+@property(nonatomic, copy) NSString *lastTrustEvent;
+@property(nonatomic, copy) NSString *trustHint;
 @property(nonatomic, strong) WTDirectUSB *direct;
 @property(nonatomic, copy) NSDictionary *lastDirect;
 @property(nonatomic) BOOL gadgetAdded;
@@ -101,6 +96,7 @@ static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
 @property(nonatomic) NSTimeInterval retryAt;
 @property(nonatomic) NSTimeInterval startedAt;
 @property(nonatomic, strong) NSNumber *originalLinkStatus;
+@property(nonatomic, copy) NSDictionary *linkResult;
 @end
 
 @implementation WTUSBSharing
@@ -110,6 +106,7 @@ static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
         _queue = queue;
         _logger = [logger copy];
         _stage = @"Idle";
+        _trustProbe = [WTTrustProbe new];
         _peers = [NSMutableArray array];
     }
     return self;
@@ -168,12 +165,15 @@ static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
              @"USBStartupReply": self.lastReply ?: @"none",
              @"USBConfiguration": self.configurationResult ?: @"not requested",
              @"USBRequestPaused": @(self.requestPaused),
+             @"USBLink": self.linkResult ?: @{@"State": @"not requested"},
              @"USBStartupError": self.lastError ?: @"none",
              @"USBStartupOwnsSession": @(self.ownsSession),
              @"USBStartupGadgetAdded": @(self.gadgetAdded),
              @"USBStartupHostAdded": @(self.hostAdded),
              @"HostAttached": self.hostAttached ?: @"unknown",
-             @"HostTrusted": self.hostTrusted ?: @"not checked",
+             @"HostTrusted": self.hostTrusted ?: (self.trustGate ? @"unknown" : @"not checked"),
+             @"USBTrust": self.trustGate.diagnostics ?: @{},
+             @"USBTrustHint": self.trustHint ?: @"",
              @"USBStartupCandidates": [WTUSBInterfaces(NULL) componentsJoinedByString:@", "]};
 }
 
@@ -203,6 +203,7 @@ static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
 
 - (void)closeConnection {
     self.directRequested = NO;
+    self.trustHint = nil;
     if (self.direct) {
         self.lastDirect = self.direct.diagnostics;
         [self.direct stop];
@@ -256,8 +257,12 @@ static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
                 if ([old isKindOfClass:[NSNumber class]]) self.originalLinkStatus = old;
                 kern_return_t result = IORegistryEntrySetCFProperty(parent, CFSTR("LinkStatus"),
                                                                     (__bridge CFNumberRef)@1);
-                self.logger([NSString stringWithFormat:@"Enabled USB LinkStatus interface=%@ result=0x%x",
-                             self.usb, result]);
+                id readback = CFBridgingRelease(IORegistryEntryCreateCFProperty(
+                    parent, CFSTR("LinkStatus"), kCFAllocatorDefault, 0));
+                self.linkResult = @{@"Interface": self.usb, @"Result": @(result),
+                    @"Before": self.originalLinkStatus ?: @"unknown",
+                    @"After": [readback isKindOfClass:NSNumber.class] ? readback : @"unknown"};
+                self.logger([NSString stringWithFormat:@"USB LinkStatus request: %@", self.linkResult]);
                 if (result == KERN_SUCCESS) {
                     _linkDriver = parent;
                     parent = IO_OBJECT_NULL;
@@ -302,6 +307,10 @@ static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
         if (WTDirectCandidate(command, reply)) {
             [strongSelf closeConnection];
             strongSelf.stage = @"Preparing direct USB";
+            strongSelf.linkResult = nil;
+            strongSelf.trustGate = [WTTrustGate new];
+            strongSelf.hostTrusted = nil;
+            strongSelf.lastTrustEvent = nil;
             strongSelf.directRequested = YES;
             strongSelf.logger(@"MIS declined Wi-Fi sharing. Checking direct USB on the next interface sample.");
             return;
@@ -404,6 +413,44 @@ static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
     }];
 }
 
+- (BOOL)confirmDirectHost {
+    unsigned int index = if_nametoindex(self.usb.UTF8String);
+    WTUSBTrust *sample = [self.trustProbe sampleWithAPI:WTSystemLockdownAPI()
+        attached:self.hostAttached timeoutMS:1000];
+
+    // A cable change can race a synchronous system query. Never apply its
+    // answer to a new interface, or continue an active lease on a stale one.
+    NSNumber *after = nil;
+    NSArray *now = WTUSBInterfaces(&after);
+    if (now.count != 1 || ![now.firstObject isEqual:self.usb] ||
+        if_nametoindex(self.usb.UTF8String) != index || !index ||
+        !((!after && !self.hostAttached) || [after isEqual:self.hostAttached])) {
+        sample = [WTUSBTrust unavailable:@"USB changed during trust check"];
+        self.hostAttached = after;
+    }
+    BOOL ready = [self.trustGate accept:sample interfaceIndex:index];
+    self.hostTrusted = sample.decision == WTTrustUnknown ? nil : @(sample.decision == WTTrustConfirmed);
+    NSString *event = [NSString stringWithFormat:@"USB trust %@ index=%u stage=%@ details=%@",
+                       self.usb, index, ready ? @"Trusted" : self.trustGate.stage, sample.details];
+    if (![event isEqual:self.lastTrustEvent]) {
+        self.logger(event);
+        self.lastTrustEvent = event;
+    }
+    if (!ready) {
+        // Tear down any live lease immediately, but preserve the USB
+        // function and keep checking. Approving Trust needs no toggle.
+        if (self.direct) {
+            [self closeConnection];
+            self.directRequested = YES;
+        }
+        self.stage = self.trustGate.stage;
+        self.trustHint = self.trustGate.message;
+        return NO;
+    }
+    self.trustHint = nil;
+    return YES;
+}
+
 - (void)updateWithWiFi:(NSString *)wifi bridgePresent:(BOOL)bridgePresent {
     if (self.wifi && ![self.wifi isEqualToString:wifi]) [self stop];
     self.wifi = wifi;
@@ -417,16 +464,11 @@ static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
         NSNumber *attached = nil;
         NSArray *candidates = WTUSBInterfaces(&attached);
         self.hostAttached = attached;
-        self.hostTrusted = @(WTTrustedComputer());
         if (candidates.count != 1 || ![candidates.firstObject isEqual:self.usb]) {
             [self stop];
             return;
         }
-        if (!self.hostTrusted.boolValue || (attached && !attached.boolValue)) {
-            if (self.direct) [self stop];
-            self.stage = @"Waiting for trusted USB";
-            return;
-        }
+        if (![self confirmDirectHost]) return;
         NSString *error = nil;
         if (self.directRequested) {
             self.directRequested = NO;
@@ -511,5 +553,8 @@ static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
     self.lastDirect = nil;
     self.hostAttached = nil;
     self.hostTrusted = nil;
+    self.trustGate = nil;
+    self.linkResult = nil;
+    self.lastTrustEvent = nil;
 }
 @end
