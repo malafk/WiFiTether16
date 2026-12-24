@@ -5,9 +5,10 @@ Personal Hotspot. It started as a way to get a PC with no Wi-Fi online and to
 bring back the Wi-Fi-to-USB feature I used in TetherMe.
 
 - **iOS 16 with rootless Dopamine** · [Stable download](https://github.com/malafk/WiFiTether16/releases/latest)
-- **iOS 15 or 17 with a compatible rootless jailbreak** · [Experimental beta 6](https://github.com/malafk/WiFiTether16/releases/tag/v0.2.4-beta6) · [Testing guide](BETA-TESTING.md)
+- **iOS 15 or 17 with a compatible rootless jailbreak** · [Experimental beta 7](https://github.com/malafk/WiFiTether16/releases/tag/v0.2.4-beta7) · [Testing guide](BETA-TESTING.md)
 
-Beta 6 adds the missing USB trust query permissions for the [Windows “network cable unplugged” report](https://github.com/malafk/WiFiTether16/issues/2#issuecomment-8023959076).
+Beta 7 sends DHCP replies straight over USB to address the
+[Windows “Network is unreachable” report](https://github.com/malafk/WiFiTether16/issues/2#issuecomment-8025502045).
 If iOS refuses sharing with Cellular Data off, the beta can try a direct
 USB connection to a trusted computer. This temporarily enables IPv4
 forwarding and still needs testing on hardware. See the [beta source](https://github.com/malafk/WiFiTether16/tree/compatibility-beta)
