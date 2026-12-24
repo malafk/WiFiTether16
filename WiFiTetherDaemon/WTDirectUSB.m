@@ -1,6 +1,7 @@
 #import "WTDirectUSB.h"
 #import "WTPacketFilter.h"
 #import "WTDirectRules.h"
+#include "WTLeaseDelivery.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <ifaddrs.h>
@@ -68,6 +69,7 @@ static BOOL WTPrimaryWiFi(uint32_t address) {
     NSTimeInterval _deadline;
     BOOL _raised, _addressed, _submitted, _forwarding, _leased, _journalWritten;
     NSUInteger _offers, _acks, _naks;
+    NSUInteger _generation, _attempts, _retries, _sendFailures;
     NSUInteger _received, _offInterface, _invalid, _ignored;
 }
 @property(nonatomic) dispatch_queue_t queue;
@@ -76,6 +78,8 @@ static BOOL WTPrimaryWiFi(uint32_t address) {
 @property(nonatomic, copy) NSString *wifi;
 @property(nonatomic, copy) NSString *stage;
 @property(nonatomic, copy) NSString *socketError;
+@property(nonatomic, copy) NSString *lastDelivery;
+@property(nonatomic, copy) NSString *lastSendError;
 @property(nonatomic) dispatch_source_t reader;
 @end
 
@@ -97,6 +101,9 @@ static BOOL WTPrimaryWiFi(uint32_t address) {
              @"DHCPReceived": @(_received), @"DHCPInvalidEnvelope": @(_invalid),
              @"DHCPOtherInterface": @(_offInterface), @"DHCPNoReplyNeeded": @(_ignored),
              @"DHCPOffers": @(_offers), @"DHCPACKs": @(_acks), @"DHCPNAKs": @(_naks),
+             @"DHCPAttempts": @(_attempts), @"DHCPRetries": @(_retries), @"DHCPSendFailures": @(_sendFailures),
+             @"DHCPDelivery": self.lastDelivery ?: @"not attempted",
+             @"DHCPSendError": self.lastSendError ?: @"none",
              @"SocketError": self.socketError ?: @"none"};
 }
 
@@ -209,6 +216,47 @@ static BOOL WTPrimaryWiFi(uint32_t address) {
     return match;
 }
 
+- (void)deliverLease:(NSData *)packet renewal:(BOOL)renewal generation:(NSUInteger)generation
+              attempt:(NSUInteger)attempt {
+    if (_socket < 0 || !_addressed || generation != _generation ||
+        NSProcessInfo.processInfo.systemUptime >= _deadline) return;
+    const uint8_t *reply = packet.bytes;
+    uint8_t type = reply[242];
+    NSString *kind = type == WTOffer ? @"OFFER" : type == WTAck ? @"ACK" : @"NAK";
+    WTLeaseDelivery sent = WTDeliverLease(_socket, self.usb.UTF8String, _index, reply, renewal);
+    _attempts++;
+    if (attempt > 1) _retries++;
+    if (sent.error) _sendFailures++;
+    NSString *summary = [NSString stringWithFormat:
+        @"%@ via %s on %@/%u (attempt %lu, broadcastFlag=%d, link=%s:%d, UDP renewal=%d limited=%d subnet=%d, result=%d)",
+        kind, WTDeliveryName(sent.path), self.usb, _index, (unsigned long)attempt, !!(reply[10] & 0x80),
+        sent.linkStep, sent.linkError, sent.renewalError, sent.limitedError, sent.subnetError, sent.error];
+    self.lastDelivery = summary;
+    self.logger([@"Direct USB DHCP " stringByAppendingString:summary]);
+    if (sent.error) {
+        self.lastSendError = [NSString stringWithFormat:@"USB DHCP %@: %s (%d)", kind,
+                              strerror(sent.error), sent.error];
+        // Keep the listener open for Windows retransmissions. Retry brief link
+        // setup races, but never answer an old request after a new one or stop.
+        if (attempt < 3 && sent.error != ENXIO && sent.error != EINVAL) {
+            __weak typeof(self) weakSelf = self;
+            dispatch_time_t when = dispatch_time(DISPATCH_TIME_NOW, (attempt == 1 ? 250 : 750) * NSEC_PER_MSEC);
+            dispatch_after(when, self.queue, ^{
+                [weakSelf deliverLease:packet renewal:renewal generation:generation attempt:attempt + 1];
+            });
+        }
+        return;
+    }
+    self.lastSendError = nil;
+    if (type == WTOffer) _offers++;
+    else if (type == WTNak) _naks++;
+    else {
+        _acks++;
+        _leased = YES;
+        _deadline = NSProcessInfo.processInfo.systemUptime + WT_LEASE_SECONDS;
+    }
+}
+
 - (void)receiveLease {
     uint8_t bytes[1500], reply[WT_REPLY_SIZE];
     union { struct cmsghdr align; uint8_t bytes[256]; } control;
@@ -239,22 +287,10 @@ static BOOL WTPrimaryWiFi(uint32_t address) {
     }
     uint8_t type = WTLeaseReply(bytes, (size_t)n, _dns, reply);
     if (!type) { _ignored++; return; }
-    struct sockaddr_in dest = WTEndpoint(INADDR_BROADCAST, 68);
-    if (type == WTAck && source.sin_addr.s_addr == inet_addr(WT_USB_CLIENT))
-        dest.sin_addr = source.sin_addr;
-    if (sendto(_socket, reply, sizeof(reply), 0, (struct sockaddr *)&dest, sizeof(dest)) < 0) {
-        self.socketError = WTFailure(@"DHCP send");
-        return;
-    }
-    if (type == WTOffer) _offers++;
-    else if (type == WTNak) _naks++;
-    else {
-        _acks++;
-        _leased = YES;
-        _deadline = NSProcessInfo.processInfo.systemUptime + WT_LEASE_SECONDS;
-    }
-    self.logger([NSString stringWithFormat:@"Direct USB DHCP %@", type == WTAck ? @"ACK" :
-                 type == WTOffer ? @"OFFER" : @"NAK (old lease)"]);
+    uint32_t client = inet_addr(WT_USB_CLIENT);
+    BOOL renewal = type == WTAck && source.sin_addr.s_addr == client && !memcmp(bytes + 12, &client, 4);
+    [self deliverLease:[NSData dataWithBytes:reply length:sizeof(reply)] renewal:renewal
+            generation:++_generation attempt:1];
 }
 
 - (NSString *)startOnUSB:(NSString *)usb wifi:(NSString *)wifi {
@@ -330,6 +366,7 @@ static BOOL WTPrimaryWiFi(uint32_t address) {
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     if (now >= _deadline) {
         if (_leased) return @"USB lease expired.";
+        if (self.lastSendError) return [self.lastSendError stringByAppendingString:@". Copy Diagnostics."];
         if (_offers) return @"USB DHCP offer sent but no lease was accepted within 30 seconds.";
         if (_received) return @"USB DHCP received packets but no usable lease request. Copy Diagnostics.";
         return @"No USB DHCP packets within 30 seconds. Check the adapter is set to automatic IPv4.";
@@ -370,6 +407,7 @@ static BOOL WTPrimaryWiFi(uint32_t address) {
 }
 
 - (void)stop {
+    _generation++;
     if (self.reader) {
         dispatch_source_cancel(self.reader);
         self.reader = nil;

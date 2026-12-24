@@ -2,7 +2,7 @@ include $(THEOS)/makefiles/common.mk
 
 TOOL_NAME = wifitether16d
 wifitether16d_ARCHS = arm64
-wifitether16d_FILES = main.m WTUSBSharing.m WTUSBTrust.m WTTrustAccess.m WTDirectUSB.m
+wifitether16d_FILES = main.m WTUSBSharing.m WTUSBTrust.m WTTrustAccess.m WTDirectUSB.m WTLeaseDelivery.c
 wifitether16d_CFLAGS = -fobjc-arc -Wall -Wextra -Werror
 wifitether16d_FRAMEWORKS = Foundation CoreFoundation IOKit Security
 wifitether16d_LIBRARIES = resolv

@@ -22,6 +22,17 @@ static inline NSArray *WTTrustReport(NSDictionary *usb) {
     return lines;
 }
 
+static inline NSArray *WTDHCPReport(NSDictionary *usb) {
+    NSDictionary *direct = usb[@"DirectUSB"];
+    if (!direct.count) return @[];
+    return @[[NSString stringWithFormat:
+        @"USB DHCP: received=%@ offers=%@ acks=%@ naks=%@ failures=%@ retries=%@",
+        direct[@"DHCPReceived"] ?: @"?", direct[@"DHCPOffers"] ?: @"?",
+        direct[@"DHCPACKs"] ?: @"?", direct[@"DHCPNAKs"] ?: @"?",
+        direct[@"DHCPSendFailures"] ?: @"?", direct[@"DHCPRetries"] ?: @"?"],
+        [NSString stringWithFormat:@"Last DHCP reply: %@", direct[@"DHCPDelivery"] ?: @"unavailable"]];
+}
+
 // A single Settings export can otherwise contain several earlier betas'
 // startup loops. Keep all recent restarts from this build, not only its PID.
 static inline NSArray<NSString *> *WTRecentEvents(NSString *log, NSString *version) {

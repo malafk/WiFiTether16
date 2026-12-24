@@ -68,7 +68,7 @@ static NSDictionary *WTLiveStatus(void) {
     [self addSubview:subtitleLabel];
 
     UILabel *versionLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    versionLabel.text = @"0.2.4 Beta 6  •  Mal";
+    versionLabel.text = @"0.2.4 Beta 7  •  Mal";
     versionLabel.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
     versionLabel.textColor = [UIColor tertiaryLabelColor];
     versionLabel.textAlignment = NSTextAlignmentCenter;
@@ -321,6 +321,7 @@ static NSDictionary *WTLiveStatus(void) {
     if (status.count && ![status[@"DaemonVersion"] isEqual:WT_BETA_VERSION])
         [lines addObject:@"WARNING: the snapshot is from a different daemon version."];
     [lines addObjectsFromArray:WTTrustReport(status[@"USBStartup"])];
+    [lines addObjectsFromArray:WTDHCPReport(status[@"USBStartup"])];
     for (NSString *key in keys) {
         id value = status[key];
         if ([key isEqual:@"RecentCrashSummaries"]) value = WTExportCrashes(value);

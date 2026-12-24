@@ -1,16 +1,18 @@
-# WiFi Tether 16 Compatibility Beta 6
+# WiFi Tether 16 Compatibility Beta 7
 
 This rootless iOS 15–17 prerelease targets [issue #2](https://github.com/malafk/WiFiTether16/issues/2).
-Beta 6 adds the permissions missing from the previous trust check. Use the
-same computer if possible. No need to reset trust or network settings.
+The last report showed a trusted PC asking for an IP address. iOS returned
+error 51 when the phone tried to reply. Beta 7 sends that reply directly over
+USB Ethernet. Use the same computer if possible. No need to reset trust or
+network settings.
 **Sharing with Cellular Data off still needs hardware confirmation.**
 Use a trusted computer and network.
 
 ## Test with Cellular Data off
 
 1. If upgrading, turn off the previous beta first if you can. Install
-   `WiFiTether16_0.2.4-beta6_rootless-ios15-17.deb` in Sileo or
-   Zebra. Reopen Settings and confirm **0.2.4 Beta 6**. The switch starts off.
+   `WiFiTether16_0.2.4-beta7_rootless-ios15-17.deb` in Sileo or
+   Zebra. Reopen Settings and confirm **0.2.4 Beta 7**. The switch starts off.
 2. Join Wi-Fi, turn **Cellular Data off**, and leave Airplane Mode off for
    the first test. Leave Personal Hotspot off, even if it is greyed out.
    Temporarily disable VPN and proxy apps.
@@ -26,6 +28,9 @@ Use a trusted computer and network.
    anything. Note whether a USB adapter appeared and got an address. Direct
    USB uses `172.20.10.18` with gateway `172.20.10.17`; an Apple hotspot
    normally uses gateway `172.20.10.1`. Keep automatic addressing enabled.
+   On Windows, run `ipconfig` and check the Apple Ethernet adapter. Report
+   whether it got the direct address, a `169.254…` address, another address,
+   or showed “Media disconnected”. No need to paste your full network details.
 6. If the status becomes **Active — Wi-Fi → USB**, disable other internet
    connections on the computer and load a few websites. Let the connection run
    for two minutes. Confirm that Cellular Data stayed off throughout.
@@ -79,6 +84,12 @@ trust/attachment, the pairing query outcome, sanitized iOS error text or
 code, USB link state before/after the request, DHCP packet counts, numeric MIS replies,
 interface types/flags/MTU/counters, forwarding state, the PF rule layout,
 installed tweak package versions, and recent events across daemon restarts.
+For direct mode, look for **USB DHCP** and **Last DHCP reply** near the top.
+An OFFER means the phone sent an address proposal; an ACK means it sent a
+lease, not that Windows received it. A NAK rejects an old address so the PC
+can start again. Include the delivery method, attempt number and error codes
+even if it recovered. No packet contents or client MAC are logged.
+
 Look for **Trust permissions** near the top. This describes the daemon,
 not the computer. A missing entry or inspection error is different from
 an untrusted PC. Include the **Last trust error** line if present. The

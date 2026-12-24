@@ -21,7 +21,7 @@ static NSNumber *WTHostAttached(io_registry_entry_t driver) {
     return [value isKindOfClass:NSNumber.class] ? value : nil;
 }
 
-static const char *const WTRequestMarker = "/var/run/com.mal.wifitether16.beta6-usb-request";
+static const char *const WTRequestMarker = "/var/run/com.mal.wifitether16.beta7-usb-request";
 
 // Apple USBEthernetSharing's device configuration MIG protocol.
 // The reply has a MIG return code and a separate boolean success result.

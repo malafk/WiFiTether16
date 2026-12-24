@@ -343,7 +343,7 @@ static void WTWriteStatus(NSString *state, NSString *message, BOOL enabled,
     if (WTLatestDiagnostics) [status addEntriesFromDictionary:WTLatestDiagnostics];
     status[@"InstalledPackages"] = WTInstalledPackages ?: @{};
     status[@"SystemHotspotPreferences"] = WTHotspotPreferences();
-    status[@"ReportSchema"] = @6;
+    status[@"ReportSchema"] = @7;
     static NSTimeInterval crashScanAt;
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     if (!WTRecentCrashes || now >= crashScanAt) {

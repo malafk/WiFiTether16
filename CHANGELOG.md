@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.4 Beta 7
+
+- Sends initial DHCP replies directly over trusted USB Ethernet to avoid
+  the failing broadcast route in #2. Keeps UDP fallbacks on the same adapter.
+- Retries failed sends twice and keeps listening for client retransmissions.
+  Reports the reply type, delivery method, retries and per-step errors.
+- Adds offline tests for error 51, packet checksums, stale leases, disconnects
+  and retry cancellation. Cellular-off sharing still needs a device test.
+
 ## 0.2.4 Beta 6
 
 - Adds the missing Lockdown permissions for the two live USB flags and

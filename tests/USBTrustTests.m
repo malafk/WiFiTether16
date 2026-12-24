@@ -88,6 +88,12 @@ static void VerifyGrants(NSString *plist) {
     NSArray *lines = WTTrustReport(@{@"TrustAccess":access, @"USBTrust":gate.diagnostics});
     assert([lines.description containsString:@"GetProhibited"]);
     assert([lines.description containsString:@"PairingClient=present"]);
+    assert(!WTDHCPReport(nil).count);
+    NSArray *dhcp = WTDHCPReport(@{@"DirectUSB":@{@"DHCPReceived":@1, @"DHCPSendFailures":@3,
+        @"DHCPRetries":@2, @"DHCPDelivery":@"OFFER via not sent: limited=51"}});
+    assert([dhcp.description containsString:@"received=1"]);
+    assert([dhcp.description containsString:@"failures=3 retries=2"]);
+    assert([dhcp.description containsString:@"limited=51"]);
     liveTrust = @NO;
     assert(![gate accept:Read(api) interfaceIndex:23]);
     liveTrust = nil;
