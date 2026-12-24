@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.4 Beta 6
+
+- Adds the missing Lockdown permissions for the two live USB flags and
+  the tweak's own pairing client. The USB trust requirement is unchanged.
+- Reports the running daemon's permissions, the last trust error and its
+  type, and failed check count. Preserves iOS error names and numeric codes.
+- Tests missing and mismatched permissions, a trusted host and explicit denial.
+  The new switch starts off. End-to-end confirmation on iOS 17 is still needed.
+
 ## 0.2.4 Beta 5
 
 - Checks the attached host's live iOS trust status and uses the standard

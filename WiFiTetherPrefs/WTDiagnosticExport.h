@@ -1,6 +1,27 @@
 #pragma once
 #import <Foundation/Foundation.h>
 
+// Put the result before the interface list so email truncation doesn't
+// bury it. Permissions describe the daemon; they are not a host decision.
+static inline NSArray *WTTrustReport(NSDictionary *usb) {
+    NSMutableArray *lines = [NSMutableArray array];
+    NSDictionary *trust = usb[@"USBTrust"], *access = usb[@"TrustAccess"];
+    if (trust.count) {
+        [lines addObject:[NSString stringWithFormat:@"Trust: %@ (%@), liveHost=%@ liveTrust=%@ pairing=%@",
+            trust[@"Stage"] ?: @"unknown", trust[@"Reason"] ?: @"not checked",
+            trust[@"LiveHost"] ?: @"n/a", trust[@"LiveTrust"] ?: @"n/a", trust[@"PairingQuery"] ?: @"n/a"]];
+        if (trust[@"PairingError"] || trust[@"LastCheckError"])
+            [lines addObject:[NSString stringWithFormat:@"Last trust error (%@, %@ failed checks): %@",
+                trust[@"PairingErrorType"] ?: @"previous check", trust[@"FailedChecks"] ?: @"?",
+                trust[@"PairingError"] ?: trust[@"LastCheckError"]]];
+    }
+    if (access.count) [lines addObject:[NSString stringWithFormat:
+        @"Trust permissions: HostAttached=%@ TrustedHostAttached=%@ PairingClient=%@",
+        access[@"HostAttached"] ?: @"unknown", access[@"TrustedHostAttached"] ?: @"unknown",
+        access[@"PairingClient"] ?: @"unknown"]];
+    return lines;
+}
+
 // A single Settings export can otherwise contain several earlier betas'
 // startup loops. Keep all recent restarts from this build, not only its PID.
 static inline NSArray<NSString *> *WTRecentEvents(NSString *log, NSString *version) {

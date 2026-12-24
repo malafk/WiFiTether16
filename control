@@ -1,6 +1,6 @@
 Package: com.mal.wifitether16
 Name: WiFi Tether 16 (Compatibility Beta)
-Version: 0.2.4~beta5
+Version: 0.2.4~beta6
 Architecture: iphoneos-arm64
 Description: Experimental rootless Wi-Fi-to-USB tethering build for testing iOS 15 through 17.
 Maintainer: Mal

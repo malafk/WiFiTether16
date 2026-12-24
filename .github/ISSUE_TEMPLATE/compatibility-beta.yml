@@ -25,7 +25,7 @@ body:
     id: logs
     attributes:
       label: Copy Diagnostics
-      description: Confirm Beta 5 in Settings and copy diagnostics before unplugging or toggling anything. Include the full output with USBTrust, USBLink, DHCP counters, PF layout, and crash summaries. Review for personal details first. If Settings was unavailable, include the daemon log and status snapshot.
+      description: Confirm Beta 6 in Settings and copy diagnostics before unplugging or toggling anything. Include the full output with Trust permissions, Last trust error (if present), USBTrust, USBLink, DHCP counters, PF layout, and crash summaries. Review for personal details first. If Settings was unavailable, include the daemon log and status snapshot.
       render: text
     validations:
       required: true

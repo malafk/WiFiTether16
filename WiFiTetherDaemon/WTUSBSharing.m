@@ -4,6 +4,7 @@
 #import "WTUSBProtocol.h"
 #import "WTUSBRequestGuard.h"
 #import "WTUSBTrust.h"
+#import "WTTrustAccess.h"
 #import <IOKit/IOKitLib.h>
 
 #include <mach/mach.h>
@@ -20,7 +21,7 @@ static NSNumber *WTHostAttached(io_registry_entry_t driver) {
     return [value isKindOfClass:NSNumber.class] ? value : nil;
 }
 
-static const char *const WTRequestMarker = "/var/run/com.mal.wifitether16.beta5-usb-request";
+static const char *const WTRequestMarker = "/var/run/com.mal.wifitether16.beta6-usb-request";
 
 // Apple USBEthernetSharing's device configuration MIG protocol.
 // The reply has a MIG return code and a separate boolean success result.
@@ -173,6 +174,7 @@ static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
              @"HostAttached": self.hostAttached ?: @"unknown",
              @"HostTrusted": self.hostTrusted ?: (self.trustGate ? @"unknown" : @"not checked"),
              @"USBTrust": self.trustGate.diagnostics ?: @{},
+             @"TrustAccess": WTCurrentTrustAccess(),
              @"USBTrustHint": self.trustHint ?: @"",
              @"USBStartupCandidates": [WTUSBInterfaces(NULL) componentsJoinedByString:@", "]};
 }

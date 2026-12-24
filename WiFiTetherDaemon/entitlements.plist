@@ -6,6 +6,16 @@
     <true/>
     <key>com.apple.private.skip-library-validation</key>
     <true/>
+    <!-- Only the live attachment flags, never pairing records or device identifiers. -->
+    <key>com.apple.private.lockdown.finegrained-get</key>
+    <array>
+        <string>NULL/HostAttached</string>
+        <string>NULL/TrustedHostAttached</string>
+    </array>
+    <key>com.apple.private.lockdown.is-host-trusted</key>
+    <array>
+        <string>com.mal.wifitether16</string>
+    </array>
     <key>com.apple.pf.allow</key>
     <true/>
     <key>com.apple.MobileInternetSharing.allow</key>

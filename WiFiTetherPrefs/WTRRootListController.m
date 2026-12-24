@@ -68,7 +68,7 @@ static NSDictionary *WTLiveStatus(void) {
     [self addSubview:subtitleLabel];
 
     UILabel *versionLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    versionLabel.text = @"0.2.4 Beta 5  •  Mal";
+    versionLabel.text = @"0.2.4 Beta 6  •  Mal";
     versionLabel.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
     versionLabel.textColor = [UIColor tertiaryLabelColor];
     versionLabel.textAlignment = NSTextAlignmentCenter;
@@ -320,10 +320,7 @@ static NSDictionary *WTLiveStatus(void) {
     if (!status.count) [lines addObject:@"Daemon status is unavailable."];
     if (status.count && ![status[@"DaemonVersion"] isEqual:WT_BETA_VERSION])
         [lines addObject:@"WARNING: the snapshot is from a different daemon version."];
-    NSDictionary *trust = status[@"USBStartup"][@"USBTrust"];
-    if (trust.count) [lines addObject:[NSString stringWithFormat:@"Trust: %@ (%@), live=%@ pairing=%@ error=%@",
-        trust[@"Stage"], trust[@"Reason"], trust[@"LiveTrust"] ?: @"unknown",
-        trust[@"PairingQuery"] ?: @"unknown", trust[@"PairingError"] ?: @"none"]];
+    [lines addObjectsFromArray:WTTrustReport(status[@"USBStartup"])];
     for (NSString *key in keys) {
         id value = status[key];
         if ([key isEqual:@"RecentCrashSummaries"]) value = WTExportCrashes(value);

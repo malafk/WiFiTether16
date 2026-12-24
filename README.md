@@ -1,6 +1,6 @@
 # WiFi Tether 16
 
-**Compatibility Beta 5** targets rootless iOS 15–17 for volunteer testing.
+**Compatibility Beta 6** targets rootless iOS 15–17 for volunteer testing.
 The beta and its iOS 15 and 17 ports are unverified on hardware. See the
 [tester guide](BETA-TESTING.md) for setup and crash reporting.
 
@@ -42,16 +42,15 @@ success on iOS 16.7.16 with Dopamine. That testing applies to those earlier
 builds. The beta checks for the required PacketFilter symbols and skips the
 rewrite when it finds an unfamiliar cellular rule layout.
 
-In [issue #2](https://github.com/malafk/WiFiTether16/issues/2#issuecomment-8022969851),
-Windows detected the USB adapter but reported it as unplugged. The tweak
-had not confirmed trust, so it had not activated the link. Beta 5 checks
-the attached computer's live trust status with iOS before starting direct
-USB. It never treats a cable connection as consent. This path still needs
-hardware testing with Cellular Data off.
+In [issue #2](https://github.com/malafk/WiFiTether16/issues/2#issuecomment-8023959076),
+Windows detected the adapter but the tweak could not read the phone's
+trust status. Beta 6 adds the missing permissions for those queries and
+reports whether iOS loaded them. Pairing is still required. Sharing with
+Cellular Data off still needs testing on hardware.
 
 ## Installation
 
-1. Get the compatibility beta `.deb` from the [prerelease](https://github.com/malafk/WiFiTether16/releases/tag/v0.2.4-beta5).
+1. Get the compatibility beta `.deb` from the [prerelease](https://github.com/malafk/WiFiTether16/releases/tag/v0.2.4-beta6).
 2. Open it in Sileo or Zebra and install it.
 3. Reopen **Settings > WiFi Tether 16**.
 
@@ -151,7 +150,7 @@ contact the system USB service or change network settings.
 ## Troubleshooting
 
 - Confirm the iPhone is still joined to Wi-Fi.
-- Check that you are running Beta 5 in Settings and the cable carries data.
+- Check that you are running Beta 6 in Settings and the cable carries data.
 - Open **Settings > WiFi Tether 16 > Copy Diagnostics** while the failure
   is visible. Review the output and include it in your report.
 - Turn the tweak off and disconnect USB if networking behaves unexpectedly.

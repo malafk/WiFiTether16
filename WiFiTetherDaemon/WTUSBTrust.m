@@ -1,4 +1,5 @@
 #import "WTUSBTrust.h"
+#import "WTTrustAccess.h"
 
 #if TARGET_OS_IOS
 #define WT_OPTIONAL __attribute__((weak_import))
@@ -41,23 +42,55 @@ static NSNumber *WTReadFlag(void *session, WTLockdownAPI api, CFStringRef key,
     return flag;
 }
 
-// Depending on iOS the failure object can be a string, not a CFError.
-// Never export an arbitrary string, userInfo, host name or pairing record.
+// Lockdown usually returns a symbolic CFString, not a CFError. Preserve
+// the actual status (including new statuses we don't have in the SDK).
+// Free-form errors may also contain a host ID, path or pairing details.
+static NSString *WTTrustErrorText(NSString *text) {
+    if (!text.length) return @"empty iOS error string";
+    if (text.length > 2048) return @"oversized iOS error (not exported)";
+    NSString *line = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    static NSRegularExpression *symbol, *sensitive, *spaces;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        symbol = [NSRegularExpression regularExpressionWithPattern:
+            @"^(?:[A-Za-z][A-Za-z_]{1,95}|-?[0-9]{1,10}|0[xX][0-9a-fA-F]{1,8})$" options:0 error:nil];
+        spaces = [NSRegularExpression regularExpressionWithPattern:@"[\\s\\p{C}]+"
+            options:0 error:nil];
+        sensitive = [NSRegularExpression regularExpressionWithPattern:
+            @"(?i)(?:\\b(?:host[ _-]?id|udid|buid|serial(?:number)?|device[ _-]?id|"
+             "computer[ _-]?name|hostname|token|password|pair(?:ing)?[ _-]?record)\\s*[:=]\\s*.*"
+             "|\\b(?:for|from|on)\\s+(?:host\\s+|computer\\s+|device\\s+)?[\\w.@-]+(?=\\s|$)"
+             "|(?:https?://|/|~\\/|[a-z]:\\\\)\\S+|\\S+@\\S+|[\"'][^\"']*[\"']"
+             "|\\b(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\b|[0-9a-f:]{2,}:[0-9a-f:]{2,}"
+             "|\\b[0-9a-f-]{12,}\\b|\\b[A-Za-z0-9_-]{16,}\\d[A-Za-z0-9_-]*\\b"
+             "|\\b\\d{6,}\\b|\\b(?:DESKTOP|LAPTOP|WIN)-[\\w-]+\\b)"
+            options:0 error:nil];
+    });
+    if (!symbol || !sensitive || !spaces) return @"error formatter unavailable";
+    if ([symbol firstMatchInString:line options:0 range:NSMakeRange(0, line.length)]) return line;
+    line = [spaces stringByReplacingMatchesInString:line options:0 range:NSMakeRange(0, line.length)
+                                      withTemplate:@" "];
+    line = [sensitive stringByReplacingMatchesInString:line options:0 range:NSMakeRange(0, line.length)
+                                          withTemplate:@"[redacted]"];
+    if (line.length > 240) {
+        NSRange prefix = [line rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 240)];
+        line = [[line substringWithRange:prefix] stringByAppendingString:@"…"];
+    }
+    return line.length ? line : @"blank iOS error string";
+}
+
 static NSString *WTFailureClass(CFTypeRef failure) {
     if (CFGetTypeID(failure) == CFErrorGetTypeID()) {
-        CFStringRef domain = CFErrorGetDomain((CFErrorRef)failure);
-        NSString *kind = CFEqual(domain, kCFErrorDomainPOSIX) ? @"POSIX" :
-                         CFEqual(domain, kCFErrorDomainMach) ? @"Mach" : @"other";
-        return [NSString stringWithFormat:@"CFError %@ code=%ld", kind, (long)CFErrorGetCode((CFErrorRef)failure)];
+        CFErrorRef error = (CFErrorRef)failure;
+        NSString *domain = (__bridge NSString *)CFErrorGetDomain(error);
+        return [NSString stringWithFormat:@"CFError %@ code=%ld", WTTrustErrorText(domain),
+                                          (long)CFErrorGetCode(error)];
     }
-    if (CFGetTypeID(failure) != CFStringGetTypeID()) return @"unexpected error type";
-    NSString *message = [(__bridge NSString *)failure lowercaseString];
-    for (NSString *term in @[@"entitlement", @"permission", @"denied", @"locked", @"pending",
-                             @"timeout", @"timed out", @"not connected", @"disconnect",
-                             @"pair", @"unsupported", @"invalid", @"unavailable"]) {
-        if ([message containsString:term]) return [@"iOS error: " stringByAppendingString:term];
-    }
-    return @"unclassified iOS error string (redacted)";
+    if (CFGetTypeID(failure) == CFStringGetTypeID())
+        return WTTrustErrorText((__bridge NSString *)failure);
+    if (CFGetTypeID(failure) == CFNumberGetTypeID())
+        return [NSString stringWithFormat:@"iOS code=%@", (__bridge NSNumber *)failure];
+    return @"unexpected error type";
 }
 
 @implementation WTUSBTrust
@@ -109,9 +142,10 @@ static NSString *WTFailureClass(CFTypeRef failure) {
                      reason:@"Pairing query unavailable" details:info];
     }
     CFTypeRef failure = NULL;
-    Boolean paired = api.queryPairing(CFSTR("com.mal.wifitether16"), NULL, &failure);
+    Boolean paired = api.queryPairing(CFSTR(WT_LOCKDOWN_CLIENT), NULL, &failure);
     info[@"PairingQuery"] = @(paired);
     if (failure) {
+        info[@"PairingErrorType"] = CFBridgingRelease(CFCopyTypeIDDescription(CFGetTypeID(failure))) ?: @"unknown";
         info[@"PairingError"] = WTFailureClass(failure);
         CFRelease(failure);
         return [self result:WTTrustUnknown reason:@"Pairing query failed" details:info];
@@ -166,10 +200,16 @@ static NSString *WTFailureClass(CFTypeRef failure) {
 @implementation WTTrustGate {
     unsigned int _index;
     WTUSBTrust *_last;
+    NSString *_lastError;
+    NSUInteger _errors;
 }
 - (BOOL)accept:(WTUSBTrust *)sample interfaceIndex:(unsigned int)index {
     _samples++;
     _last = index ? sample : [WTUSBTrust unavailable:@"USB interface disappeared"];
+    if (_last.decision == WTTrustUnknown) {
+        _errors++;
+        _lastError = _last.details[@"PairingError"] ?: _last.details[@"Reason"];
+    }
     if (index != _index || _last.decision != WTTrustConfirmed) _consecutive = 0;
     _index = index;
     if (_last.decision == WTTrustConfirmed && _consecutive < 2) _consecutive++;
@@ -178,6 +218,8 @@ static NSString *WTFailureClass(CFTypeRef failure) {
 - (NSDictionary *)diagnostics {
     NSMutableDictionary *info = [_last.details mutableCopy] ?: [NSMutableDictionary dictionary];
     info[@"Samples"] = @(_samples);
+    info[@"FailedChecks"] = @(_errors);
+    if (_lastError) info[@"LastCheckError"] = _lastError;
     info[@"ConsecutiveConfirmations"] = @(_consecutive);
     info[@"InterfaceIndex"] = @(_index);
     info[@"Stage"] = _consecutive == 2 ? @"Trusted" : _last.stage ?: @"Not checked";
