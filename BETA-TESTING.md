@@ -1,13 +1,17 @@
-# WiFi Tether 16 Compatibility Beta 3
+# WiFi Tether 16 Compatibility Beta 4
 
 This rootless iOS 15–17 prerelease targets [issue #2](https://github.com/malafk/WiFiTether16/issues/2).
-The iOS 17 rule layout is covered by a regression test. **The direct USB path
-has not been verified on an iPhone.** Use a trusted computer and network.
+Beta 3 could get stuck on **Starting** because iOS 17.0.3 stopped the daemon
+during USB setup. Beta 4 changes how it receives the USB service's reply and
+pauses interrupted requests. The local tests do not use an iPhone.
+**Cellular-off USB sharing still needs hardware confirmation.** Use a trusted
+computer and network.
 
 ## Test with Cellular Data off
 
-1. Install `WiFiTether16_0.2.4-beta3_rootless-ios15-17.deb` in Sileo or
-   Zebra. Reopen Settings and confirm **0.2.4 Beta 3**. The switch starts off.
+1. If upgrading, turn off the previous beta first if you can. Install
+   `WiFiTether16_0.2.4-beta4_rootless-ios15-17.deb` in Sileo or
+   Zebra. Reopen Settings and confirm **0.2.4 Beta 4**. The switch starts off.
 2. Join Wi-Fi, turn **Cellular Data off**, and leave Airplane Mode off for
    the first test. Leave Personal Hotspot off, even if it is greyed out.
    Temporarily disable VPN and proxy apps.
@@ -29,6 +33,11 @@ has not been verified on an iPhone.** Use a trusted computer and network.
 8. If it works, try one USB reconnect. If it stops, save diagnostics from the
    failed state before turning the tweak off.
 
+If the status says a USB request was paused, **copy diagnostics first**.
+An interrupted request won't be repeated on each daemon restart. To retry
+once, turn the tweak off, wait for **Disabled**, then turn it back on.
+If the problem repeats, leave the tweak off and share the report.
+
 Turn the tweak off after testing, then unplug USB. Direct mode removes its
 address and matching rules and restores forwarding when it still owns the
 session. If networking does not recover, reboot with the tweak disabled.
@@ -49,11 +58,14 @@ Cellular Data remained off, and whether the computer showed a USB adapter.
 Paste **all** of Copy Diagnostics. Successful tests are welcome too.
 
 The export includes device and firmware details, the daemon version and PID,
-startup stage, retries, host trust/attachment, DHCP counts, USB errors, numeric MIS replies,
+USB configuration result and pause state, startup stage, retries, host
+trust/attachment, DHCP counts, USB errors, numeric MIS replies,
 interface types/flags/MTU/counters, forwarding state, the PF rule layout,
 installed tweak package versions, and recent events across daemon restarts.
 Available matching Apple crash reports are summarized with the faulting stack
-and binary UUIDs. The maintainer keeps matching debug symbols for this build.
+and binary UUIDs. `matchesRunningDaemon = 0` means that crash came from a
+different build, even if the report was copied after upgrading. The maintainer
+keeps matching debug symbols for this build.
 Jailbreak version and computer-side behavior still need to be supplied manually.
 
 The normal diagnostic export omits network addresses and Wi-Fi names. Review

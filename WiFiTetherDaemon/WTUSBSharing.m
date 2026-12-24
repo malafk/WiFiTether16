@@ -2,10 +2,10 @@
 #import "WTDirectUSB.h"
 #import "XPCMinimal.h"
 #import "WTUSBProtocol.h"
+#import "WTUSBRequestGuard.h"
 #import <IOKit/IOKitLib.h>
 
 #include <mach/mach.h>
-#include <mach/ndr.h>
 #include <net/if.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +29,8 @@ static NSNumber *WTHostAttached(io_registry_entry_t driver) {
     return [value isKindOfClass:NSNumber.class] ? value : nil;
 }
 
+static const char *const WTRequestMarker = "/var/run/com.mal.wifitether16.beta4-usb-request";
+
 // Apple USBEthernetSharing's device configuration MIG protocol.
 // The reply has a MIG return code and a separate boolean success result.
 static NSString *WTConfigureUSBEthernet(BOOL add) {
@@ -38,60 +40,7 @@ static NSString *WTConfigureUSBEthernet(BOOL add) {
     if (result != KERN_SUCCESS) {
         return [NSString stringWithFormat:@"USBDeviceConfig lookup failed 0x%x", result];
     }
-    mach_port_t reply = MACH_PORT_NULL;
-    result = mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &reply);
-    if (result != KERN_SUCCESS) {
-        mach_port_deallocate(mach_task_self(), service);
-        return [NSString stringWithFormat:@"USBDeviceConfig reply port failed 0x%x", result];
-    }
-    union {
-        struct {
-            mach_msg_header_t header;
-            NDR_record_t ndr;
-            uint32_t offset;
-            uint32_t count;
-            char name[256];
-        } request;
-        struct {
-            mach_msg_header_t header;
-            NDR_record_t ndr;
-            kern_return_t returnCode;
-            int32_t status;
-            mach_msg_max_trailer_t trailer;
-        } reply;
-        unsigned char storage[512];
-    } message = {0};
-    strlcpy(message.request.name, "AppleUSBEthernet", sizeof(message.request.name));
-    message.request.count = (uint32_t)strlen(message.request.name) + 1;
-    mach_msg_size_t size = 40 + ((message.request.count + 3) & ~3u);
-    mach_msg_id_t requestID = add ? 30050 : 30051;
-    message.request.ndr = NDR_record;
-    message.request.header = (mach_msg_header_t){
-        .msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE),
-        .msgh_size = size,
-        .msgh_remote_port = service,
-        .msgh_local_port = reply,
-        .msgh_id = requestID
-    };
-    result = mach_msg(&message.request.header,
-        MACH_SEND_MSG | MACH_RCV_MSG | MACH_SEND_TIMEOUT | MACH_RCV_TIMEOUT,
-        size, sizeof(message), reply, 1500, MACH_PORT_NULL);
-    NSString *error = nil;
-    if (result != MACH_MSG_SUCCESS) {
-        error = [NSString stringWithFormat:@"USBDeviceConfig RPC failed 0x%x", result];
-    } else if (message.reply.header.msgh_bits & MACH_MSGH_BITS_COMPLEX) {
-        mach_msg_destroy(&message.reply.header);
-        error = @"USBDeviceConfig returned an unexpected complex reply.";
-    } else if (message.reply.header.msgh_id != requestID + 100 ||
-               message.reply.header.msgh_size < 36) {
-        error = @"USBDeviceConfig returned an unrecognized reply.";
-    } else if (message.reply.returnCode != KERN_SUCCESS) {
-        error = [NSString stringWithFormat:@"USBDeviceConfig MIG error 0x%x", message.reply.returnCode];
-    } else if (!WTValidUSBConfigurationReply((WTUSBConfigurationReply *)&message.reply, requestID)) {
-        error = [NSString stringWithFormat:@"USBDeviceConfig operation status %d (size %u)",
-                 message.reply.status, message.reply.header.msgh_size];
-    }
-    mach_port_mod_refs(mach_task_self(), reply, MACH_PORT_RIGHT_RECEIVE, -1);
+    NSString *error = WTUSBConfigurationCall(service, add, 1500);
     mach_port_deallocate(mach_task_self(), service);
     return error;
 }
@@ -134,6 +83,8 @@ static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
 @property(nonatomic, copy) NSString *clientID;
 @property(nonatomic, copy) NSString *stage;
 @property(nonatomic, copy) NSString *lastReply;
+@property(nonatomic, copy) NSString *configurationResult;
+@property(nonatomic) BOOL requestPaused;
 @property(nonatomic, copy) NSString *lastError;
 @property(nonatomic) NSUInteger generation;
 @property(nonatomic) NSUInteger request;
@@ -168,7 +119,42 @@ static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
     return [[WTDirectUSB alloc] initWithQueue:self.queue logger:self.logger];
 }
 
-- (void)recoverIfNeeded { [[self newDirect] recoverIfNeeded]; }
+- (void)recoverIfNeeded {
+    [[self newDirect] recoverIfNeeded];
+    if (access(WTRequestMarker, F_OK) == 0) {
+        self.requestPaused = YES;
+        NSString *operation = [NSString stringWithContentsOfFile:@(WTRequestMarker)
+            encoding:NSUTF8StringEncoding error:nil];
+        if (![@[@"add", @"remove"] containsObject:operation ?: @""]) operation = @"unknown";
+        self.configurationResult = [NSString stringWithFormat:@"Interrupted USBDeviceConfig %@; automatic retry paused.", operation];
+        self.logger(self.configurationResult);
+    }
+}
+
+// Only the explicit off state re-arms startup. Losing Wi-Fi or restarting
+// the daemon must not start another round of crash/relaunch attempts.
+- (void)resetInterruptedRequest {
+    if (!self.requestPaused) return;
+    if (unlink(WTRequestMarker) == 0 || errno == ENOENT) {
+        self.requestPaused = NO;
+        self.configurationResult = nil;
+        self.logger(@"Cleared USB request guard while disabled.");
+    }
+}
+
+- (NSString *)configureUSBEthernet:(BOOL)add {
+    NSString *operation = add ? @"add" : @"remove";
+    BOOL paused = NO;
+    NSString *error = WTGuardUSBRequest(WTRequestMarker, add, &paused, ^NSString *{
+        self.logger([NSString stringWithFormat:@"USBDeviceConfig %@ AppleUSBEthernet via MIG; HostAttached=%@.",
+                     operation, self.hostAttached ?: @"unknown"]);
+        return WTConfigureUSBEthernet(add);
+    });
+    self.requestPaused = paused;
+    self.configurationResult = [NSString stringWithFormat:@"USBDeviceConfig %@: %@", operation, error ?: @"accepted"];
+    self.logger(self.configurationResult);
+    return error;
+}
 - (BOOL)directActive { return self.direct.active; }
 - (NSString *)directInterface { return self.direct ? self.usb : nil; }
 
@@ -180,6 +166,8 @@ static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
                      _connection ? @"Apple sharing client" : @"No owned service",
              @"USBStartupInterface": self.usb ?: @"none",
              @"USBStartupReply": self.lastReply ?: @"none",
+             @"USBConfiguration": self.configurationResult ?: @"not requested",
+             @"USBRequestPaused": @(self.requestPaused),
              @"USBStartupError": self.lastError ?: @"none",
              @"USBStartupOwnsSession": @(self.ownsSession),
              @"USBStartupGadgetAdded": @(self.gadgetAdded),
@@ -480,8 +468,12 @@ static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
             return;
         }
         self.stage = @"Enabling USB Ethernet function";
-        NSString *error = WTConfigureUSBEthernet(YES);
-        self.logger(error ?: @"USBDeviceConfig added AppleUSBEthernet.");
+        if (self.requestPaused) {
+            self.stage = @"Startup failed";
+            self.lastError = @"USB request paused. Copy Diagnostics, then turn the tweak off and back on to retry.";
+            return;
+        }
+        NSString *error = [self configureUSBEthernet:YES];
         if (error) {
             self.attempts++;
             [self fail:error];
@@ -507,7 +499,7 @@ static NSArray<NSString *> *WTUSBInterfaces(NSNumber **attached) {
     if (hadSession) self.logger(@"Released this beta's MIS client and service.");
     if (self.gadgetAdded) {
         self.gadgetAdded = NO;
-        self.logger(WTConfigureUSBEthernet(NO) ?: @"Released this beta's USB Ethernet function.");
+        [self configureUSBEthernet:NO];
     }
     self.wifi = nil;
     self.usb = nil;

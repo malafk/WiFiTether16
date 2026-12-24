@@ -5,25 +5,10 @@
 #else
 #include "XPCMinimal.h"
 #endif
-#include <mach/mach.h>
-#include <mach/ndr.h>
 #include <net/if.h>
 #include <string.h>
 
-typedef struct {
-    mach_msg_header_t header;
-    NDR_record_t ndr;
-    kern_return_t returnCode;
-    int32_t status;
-} WTUSBConfigurationReply;
-
-static inline BOOL WTValidUSBConfigurationReply(const WTUSBConfigurationReply *reply,
-                                                mach_msg_id_t requestID) {
-    return !(reply->header.msgh_bits & MACH_MSGH_BITS_COMPLEX) &&
-           reply->header.msgh_id == requestID + 100 &&
-           reply->header.msgh_size == sizeof(*reply) &&
-           reply->returnCode == KERN_SUCCESS && reply->status != 0;
-}
+#import "WTUSBConfiguration.h"
 
 // Only a definitive refusal to start the service qualifies. Never fall back on
 // a timeout: iOS may already be creating its own bridge.

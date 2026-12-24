@@ -67,7 +67,7 @@ static NSDictionary *WTLiveStatus(void) {
     [self addSubview:subtitleLabel];
 
     UILabel *versionLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    versionLabel.text = @"0.2.4 Beta 3  •  Mal";
+    versionLabel.text = @"0.2.4 Beta 4  •  Mal";
     versionLabel.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
     versionLabel.textColor = [UIColor tertiaryLabelColor];
     versionLabel.textAlignment = NSTextAlignmentCenter;
@@ -305,7 +305,7 @@ static NSDictionary *WTLiveStatus(void) {
     NSArray<NSString *> *keys = @[@"State", @"Enabled", @"DaemonPID", @"UplinkInterface",
                                   @"DownstreamInterface",
                                   @"RouteInterface", @"RuleCount", @"LastIntercept",
-                                  @"Message", @"Timestamp", @"DaemonVersion", @"ReportSchema",
+                                  @"Message", @"Timestamp", @"DaemonVersion", @"DaemonImageUUID", @"ReportSchema",
                                   @"IPv4Forwarding", @"InstalledPackages", @"SystemHotspotPreferences",
                                   @"USBStartup", @"Interfaces", @"PFRuleSummary", @"PFReadError",
                                   @"RecentCrashSummaries"];

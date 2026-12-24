@@ -7,6 +7,7 @@
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <ifaddrs.h>
+#include <mach-o/ldsyms.h>
 #include <net/if.h>
 #include <net/if_dl.h>
 #include <notify.h>
@@ -24,6 +25,29 @@
 static NSString *const WTInterceptPath = @"/var/mobile/Library/Preferences/com.mal.wifitether16.beta-intercept.plist";
 static const char *WTNotification = "com.mal.wifitether16/Reload";
 static const NSTimeInterval WTPollInterval = 2.0;
+// The .ips directory outlives package upgrades. Compare executable UUIDs,
+// not timestamps or version labels, before attributing a crash to this build.
+static NSString *WTDaemonUUID(void) {
+    static NSString *uuid;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        const struct mach_header_64 *header = &_mh_execute_header;
+        const uint8_t *cursor = (const uint8_t *)(header + 1);
+        const uint8_t *end = cursor + header->sizeofcmds;
+        for (uint32_t i = 0; i < header->ncmds && end - cursor >= (long)sizeof(struct load_command); i++) {
+            const struct load_command *cmd = (const struct load_command *)cursor;
+            if (cmd->cmdsize < sizeof(*cmd) || cmd->cmdsize > (size_t)(end - cursor)) break;
+            if (cmd->cmd == LC_UUID && cmd->cmdsize >= sizeof(struct uuid_command)) {
+                const struct uuid_command *image = (const struct uuid_command *)cursor;
+                uuid = [[NSUUID alloc] initWithUUIDBytes:image->uuid].UUIDString;
+                break;
+            }
+            cursor += cmd->cmdsize;
+        }
+    });
+    return uuid ?: @"unknown";
+}
+
 static NSDictionary *WTLatestDiagnostics;
 static NSDictionary *WTInstalledPackages;
 static NSArray *WTRecentCrashes;
@@ -51,7 +75,7 @@ static NSArray *WTCollectCrashSummaries(void) {
                                                      options:0 error:nil];
             if (![crash isKindOfClass:[NSDictionary class]]) continue;
             NSMutableDictionary *summary = [NSMutableDictionary dictionaryWithObject:name forKey:@"file"];
-            for (NSString *key in @[@"procName", @"captureTime", @"exception", @"termination", @"faultingThread"]) {
+            for (NSString *key in @[@"procName", @"pid", @"procLaunch", @"captureTime", @"exception", @"termination", @"faultingThread"]) {
                 if (crash[key]) summary[key] = crash[key];
             }
             NSArray *threads = crash[@"threads"];
@@ -73,6 +97,10 @@ static NSArray *WTCollectCrashSummaries(void) {
                 NSMutableDictionary *info = [NSMutableDictionary dictionary];
                 for (NSString *key in @[@"name", @"uuid", @"arch", @"base", @"size"]) {
                     if (image[key]) info[key] = image[key];
+                }
+                if ([info[@"name"] isEqual:@"wifitether16d"] &&
+                    [info[@"uuid"] isKindOfClass:NSString.class] && ![WTDaemonUUID() isEqual:@"unknown"]) {
+                    summary[@"matchesRunningDaemon"] = @([WTDaemonUUID() caseInsensitiveCompare:info[@"uuid"]] == NSOrderedSame);
                 }
                 [images addObject:info];
             }
@@ -315,7 +343,7 @@ static void WTWriteStatus(NSString *state, NSString *message, BOOL enabled,
     if (WTLatestDiagnostics) [status addEntriesFromDictionary:WTLatestDiagnostics];
     status[@"InstalledPackages"] = WTInstalledPackages ?: @{};
     status[@"SystemHotspotPreferences"] = WTHotspotPreferences();
-    status[@"ReportSchema"] = @3;
+    status[@"ReportSchema"] = @4;
     static NSTimeInterval crashScanAt;
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     if (!WTRecentCrashes || now >= crashScanAt) {
@@ -324,6 +352,7 @@ static void WTWriteStatus(NSString *state, NSString *message, BOOL enabled,
     }
     status[@"RecentCrashSummaries"] = WTRecentCrashes ?: @[];
     status[@"DaemonVersion"] = WT_BETA_VERSION;
+    status[@"DaemonImageUUID"] = WTDaemonUUID();
     int forwarding = -1;
     size_t forwardingSize = sizeof(forwarding);
     (void)sysctlbyname("net.inet.ip.forwarding", &forwarding, &forwardingSize, NULL, 0);
@@ -578,6 +607,7 @@ static void WTRecordRouteChange(NSString *summary, NSString *interfaceName) {
     if (!enabled) {
         [self clearAppliedStateRestoring:(downstream != nil)];
         [self.usbSharing stop];
+        [self.usbSharing resetInterruptedRequest];
         WTLatestDiagnostics = @{@"Interfaces": rows, @"USBStartup": self.usbSharing.diagnostics};
         WTWriteStatus(@"Disabled", @"Enable the switch before connecting the USB tether client.",
                       NO, upstream, downstream, nil, nil);

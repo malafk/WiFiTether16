@@ -9,4 +9,5 @@
 - (instancetype)initWithQueue:(dispatch_queue_t)queue logger:(void (^)(NSString *))logger;
 - (void)updateWithWiFi:(NSString *)wifi bridgePresent:(BOOL)bridgePresent;
 - (void)stop;
+- (void)resetInterruptedRequest;
 @end

@@ -1,6 +1,6 @@
 # WiFi Tether 16
 
-**Compatibility Beta 3** targets rootless iOS 15–17 for volunteer testing.
+**Compatibility Beta 4** targets rootless iOS 15–17 for volunteer testing.
 The beta and its iOS 15 and 17 ports are unverified on hardware. See the
 [tester guide](BETA-TESTING.md) for setup and crash reporting.
 
@@ -42,13 +42,15 @@ success on iOS 16.7.16 with Dopamine. That testing applies to those earlier
 builds. The beta checks for the required PacketFilter symbols and skips the
 rewrite when it finds an unfamiliar cellular rule layout.
 
-Beta 3 handles the extra iOS 17.0.3 pass rule in [issue #2](https://github.com/malafk/WiFiTether16/issues/2).
+Beta 4 fixes a USB startup crash reported on iOS 17.0.3 in [issue #2](https://github.com/malafk/WiFiTether16/issues/2).
+If the daemon exits during a USB configuration request, the beta pauses
+that request instead of repeating it on every restart.
 If iOS declines to start sharing with Cellular Data off, it can try a direct
 USB link. This experimental path still needs hardware testing.
 
 ## Installation
 
-1. Get the compatibility beta `.deb` from the [prerelease](https://github.com/malafk/WiFiTether16/releases/tag/v0.2.4-beta3).
+1. Get the compatibility beta `.deb` from the [prerelease](https://github.com/malafk/WiFiTether16/releases/tag/v0.2.4-beta4).
 2. Open it in Sileo or Zebra and install it.
 3. Reopen **Settings > WiFi Tether 16**.
 
@@ -80,7 +82,7 @@ No Apply action is required. **Refresh Live Status** only refreshes the display.
 | Disabled | Apple's original tether route is untouched. |
 | Waiting for trusted USB | Unlock your iPhone and trust the connected computer. |
 | Waiting for USB DHCP | Check that the computer's USB adapter is set to automatic addressing. |
-| USB startup failed | Copy Diagnostics before changing settings. |
+| USB startup failed | Copy Diagnostics first. If USB requests are paused, switch off, wait for Disabled, then switch on to retry. |
 | Verifying Wi-Fi route | Corrected rules were submitted and are being read back. |
 | Active — Wi-Fi → USB | The live NAT rule was verified on Wi-Fi. |
 | Waiting for Wi-Fi | Join Wi-Fi before tethering. |
@@ -94,7 +96,8 @@ TetherMe or another tweak that modifies Personal Hotspot rules at the same time.
 
 ## How it works
 
-When there is no active hotspot bridge, beta 3 asks USBDeviceConfig to add
+When there is no active hotspot bridge and USB Ethernet is missing or
+not attached, the beta asks USBDeviceConfig to add
 `AppleUSBEthernet`, identifies the corresponding driver interface, and requests
 a MobileInternetSharing service with the detected Wi-Fi interface as upstream.
 It registers its USB host and enables the driver's link. Turning the tweak off
@@ -135,12 +138,14 @@ make clean package FINALPACKAGE=1
 ```
 
 The rootless package is written to `packages/`. On macOS run `sh tests/run.sh`
-for the offline USB, DHCP and PacketFilter regression tests.
+for local Mach request/reply tests, process interruption and restart checks,
+and offline USB, DHCP and PacketFilter regression tests. None of these tests
+contact the system USB service or change network settings.
 
 ## Troubleshooting
 
 - Confirm the iPhone is still joined to Wi-Fi.
-- Check that you are running Beta 3 in Settings and the cable carries data.
+- Check that you are running Beta 4 in Settings and the cable carries data.
 - Open **Settings > WiFi Tether 16 > Copy Diagnostics** while the failure
   is visible. Review the output and include it in your report.
 - Turn the tweak off and disconnect USB if networking behaves unexpectedly.

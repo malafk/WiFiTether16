@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.4 Beta 4
+
+- Uses the system MIG reply port for USB Ethernet setup and teardown. Beta 3
+  was killed with `EXC_GUARD / SEND_INVALID_REPLY` on iOS 17.0.3 (#2).
+- Pauses interrupted USB configuration requests across daemon restarts.
+  Switch off, wait for Disabled, then turn back on to retry. The new switch starts off.
+- Reports the USB request outcome, pause state and whether crash reports
+  match the running daemon's binary UUID.
+- Adds local Mach request/reply tests and a separate-process interruption
+  test. Cellular-off tethering still needs confirmation on an iPhone.
+
 ## 0.2.4 Beta 3
 
 - Preserves the extra interface-free pass rule in the iOS 17.0.3 layout from #2.
