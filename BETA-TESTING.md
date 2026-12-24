@@ -1,16 +1,16 @@
-# WiFi Tether 16 Compatibility Beta 5
+# WiFi Tether 16 Compatibility Beta 6
 
 This rootless iOS 15–17 prerelease targets [issue #2](https://github.com/malafk/WiFiTether16/issues/2).
-On iOS 17.0.3, Windows detected the adapter but the phone could not confirm
-trust. Beta 5 checks the live trust status of the attached host and reports
-where USB setup stops. **Sharing with Cellular Data off still needs hardware
-confirmation.** Use a trusted computer and network.
+Beta 6 adds the permissions missing from the previous trust check. Use the
+same computer if possible. No need to reset trust or network settings.
+**Sharing with Cellular Data off still needs hardware confirmation.**
+Use a trusted computer and network.
 
 ## Test with Cellular Data off
 
 1. If upgrading, turn off the previous beta first if you can. Install
-   `WiFiTether16_0.2.4-beta5_rootless-ios15-17.deb` in Sileo or
-   Zebra. Reopen Settings and confirm **0.2.4 Beta 5**. The switch starts off.
+   `WiFiTether16_0.2.4-beta6_rootless-ios15-17.deb` in Sileo or
+   Zebra. Reopen Settings and confirm **0.2.4 Beta 6**. The switch starts off.
 2. Join Wi-Fi, turn **Cellular Data off**, and leave Airplane Mode off for
    the first test. Leave Personal Hotspot off, even if it is greyed out.
    Temporarily disable VPN and proxy apps.
@@ -75,11 +75,15 @@ are welcome too.
 
 The export includes device and firmware details, the daemon version and PID,
 USB configuration result and pause state, startup stage, retries, host
-trust/attachment, the pairing query outcome, redacted error category or
+trust/attachment, the pairing query outcome, sanitized iOS error text or
 code, USB link state before/after the request, DHCP packet counts, numeric MIS replies,
 interface types/flags/MTU/counters, forwarding state, the PF rule layout,
 installed tweak package versions, and recent events across daemon restarts.
-The trust check does not collect pairing records or host identifiers.
+Look for **Trust permissions** near the top. This describes the daemon,
+not the computer. A missing entry or inspection error is different from
+an untrusted PC. Include the **Last trust error** line if present. The
+report keeps the last failure even if a later check worked. Pairing records
+are never requested; review error text for personal details before posting.
 Available matching Apple crash reports are summarized with the faulting stack
 and binary UUIDs. `matchesRunningDaemon = 0` means that crash came from a
 different build; only its file name is included. The maintainer
