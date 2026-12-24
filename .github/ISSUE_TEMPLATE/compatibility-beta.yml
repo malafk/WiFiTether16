@@ -18,14 +18,14 @@ body:
     id: result
     attributes:
       label: Steps and result
-      description: Include whether Cellular Data stayed off, whether the computer showed a USB adapter, the exact steps and failure time with time zone, and the result of the two-minute internet test and IPv4 comparison.
+      description: Include whether Cellular Data stayed off, whether iTunes, Apple Devices or Finder saw the phone, whether a Trust prompt appeared, the USB adapter status, the exact steps and failure time with time zone, and the result of the two-minute internet test and IPv4 comparison.
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
       label: Copy Diagnostics
-      description: Confirm Beta 4 in Settings and copy diagnostics before unplugging or toggling anything. Include the full output with the USB request result and pause state, DHCP counters, PF layout, and crash summaries. Review for personal details first. If Settings was unavailable, include the daemon log and status snapshot.
+      description: Confirm Beta 5 in Settings and copy diagnostics before unplugging or toggling anything. Include the full output with USBTrust, USBLink, DHCP counters, PF layout, and crash summaries. Review for personal details first. If Settings was unavailable, include the daemon log and status snapshot.
       render: text
     validations:
       required: true
